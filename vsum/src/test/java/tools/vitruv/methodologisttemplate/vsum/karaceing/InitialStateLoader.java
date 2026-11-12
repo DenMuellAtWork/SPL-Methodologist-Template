@@ -56,7 +56,7 @@ public final class InitialStateLoader {
             "karaceing.uvl", "karaceing.config", "prj.requirements", "des.cad", "crash.cad", "kin.cad", "aero.cad",
             "thermo.thermal", "elec.electrical", "sim.simulink", "val.testbench", "karaceing.bom", "des.brakesystem");
 
-    /** Order of the configurations in karaceing.config (the configuration metamodel has no name attribute). */
+    /** Names of the configurations in karaceing.config, in their order. */
     public static final List<String> CARS = List.of("EV3", "CV2", "CV1");
 
     static final String PLACEHOLDER = "file:/KARACEING_INITIAL_STATE";
@@ -93,11 +93,11 @@ public final class InitialStateLoader {
             TestUserInteraction userInteraction, java.util.function.Consumer<String> notifications) {
         registerPackages();
         Path storageFolder = copyInitialState(folder);
-        InternalVirtualModel vsum = new VirtualModelBuilder()
+        InternalVirtualModel vsum = tools.vitruv.methodologisttemplate.vsum.VsumBuilding.build(new VirtualModelBuilder()
                 .withStorageFolder(storageFolder)
                 .withUserInteractorForResultProvider(new NotificationRecordingResultProvider(new TestUserInteraction.ResultProvider(userInteraction), notifications))
                 .withChangePropagationSpecifications(specifications)
-                .buildAndInitialize();
+                );
         vsum.setChangePropagationMode(ChangePropagationMode.TRANSITIVE_CYCLIC);
         System.out.println("Initial state loaded: " + vsum.getViewSourceModels().size() + " models from " + storageFolder);
         return vsum;

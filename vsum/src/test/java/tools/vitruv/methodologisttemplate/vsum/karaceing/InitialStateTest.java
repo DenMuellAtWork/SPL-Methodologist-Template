@@ -55,7 +55,12 @@ public class InitialStateTest extends KARaceIngTestBase {
             }
             assertEquals(259, features, "features incl. the root feature");
             assertEquals(4, view.getRootObjects(CADDocument.class).size(), "CAD documents of DES, CRASH, KIN, AERO");
-            assertEquals(3, root(view, ConfigurationModel.class).getConfiguration().size(), "EV3, CV2, CV1");
+            assertEquals(InitialStateLoader.CARS, root(view, ConfigurationModel.class).getConfiguration().stream().map(Configuration::getName).toList(),
+                    "configurations named after their car");
+            for (Configuration configuration : root(view, ConfigurationModel.class).getConfiguration()) {
+                assertTrue(configuration.getFeature().stream().allMatch(f -> f.getConfiguration() == configuration),
+                        "every configuration feature of " + configuration.getName() + " refers to its configuration");
+            }
             return null;
         });
     }

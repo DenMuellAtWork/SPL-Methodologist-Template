@@ -34,7 +34,7 @@ routine removeConfigFeatures(uvl::Feature feature) {
     }
     update{
         for (configFeature : configFeatures) {
-            System.out.println("Removing feature " + feature.name + " from a configuration")
+            System.out.println("Removing feature " + feature.name + " from configuration " + configFeature.configuration.name)
             removeCorrespondenceBetween(feature, configFeature)
             removeObject(configFeature)
         }

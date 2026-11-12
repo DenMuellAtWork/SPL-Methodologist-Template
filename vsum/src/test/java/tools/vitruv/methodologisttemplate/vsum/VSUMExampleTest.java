@@ -75,11 +75,11 @@ public class VSUMExampleTest {
   }
 
   private InternalVirtualModel createDefaultVirtualModel(Path projectPath) {
-    InternalVirtualModel model = new VirtualModelBuilder()
+    InternalVirtualModel model = tools.vitruv.methodologisttemplate.vsum.VsumBuilding.build(new VirtualModelBuilder()
         .withStorageFolder(projectPath)
         .withUserInteractorForResultProvider(new TestUserInteraction.ResultProvider(new TestUserInteraction()))
         .withChangePropagationSpecifications(new Feature2configChangePropagationSpecification())
-        .buildAndInitialize();
+        );
     model.setChangePropagationMode(ChangePropagationMode.TRANSITIVE_CYCLIC);
     return model;
   }

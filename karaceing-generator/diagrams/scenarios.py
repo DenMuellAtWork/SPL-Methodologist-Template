@@ -22,7 +22,7 @@ def clean_javadoc(t):
     t = re.sub(r'\{@code ([^}]*)\}', r'\1', t)
     t = re.sub(r'\{@link (?:[\w.#]+ )?([^}]*)\}', r'\1', t)
     t = re.sub(r'<p>', '\n\n', t)
-    t = re.sub(r'<[^>]+>', '', t)
+    t = re.sub(r'</?[a-zA-Z][^>]*>', '', t)
     t = html.unescape(t)
     return re.sub(r'[ \t]+', ' ', re.sub(r'(?<!\n)\n(?!\n)', ' ', t)).strip()
 
@@ -43,7 +43,7 @@ def parse_tests():
             ttl = title[len(sid):].strip()
             if text.startswith(sid):                       # the Javadoc starts with id and title: keep only what follows
                 rest = text[len(sid):].lstrip()
-                if rest.startswith(ttl):
+                if rest.startswith(ttl) and rest[len(ttl):].lstrip()[:1] in ('.', ':', ''):
                     rest = rest[len(ttl):].lstrip(' .')
                     rest = rest[1:].lstrip() if rest.startswith(':') else rest
                 text = rest
@@ -152,6 +152,121 @@ def steps_of(folder):
     return out
 
 
+# ------------------------------------------------------------------ constraint scenarios (S2 / S5)
+TOKEN = re.compile(r'\s*(<=>|=>|==|!=|>=|<=|[!&|()<>]|[A-Za-z_][\w.]*|\d+(?:\.\d+)?)')
+
+
+def holds(constraint, selected):
+    """Evaluates a constraint of the role models on a configuration (set of selected feature names); a value
+    comparison counts as its presence part, like the OCL translation."""
+    toks, pos = [], 0
+    while pos < len(constraint):
+        m = TOKEN.match(constraint, pos)
+        if not m or m.end() == pos:
+            break
+        toks.append(m.group(1)); pos = m.end()
+    i = 0
+
+    def peek():
+        return toks[i] if i < len(toks) else ''
+
+    def iff():
+        nonlocal i
+        a = imp()
+        while peek() == '<=>':
+            i += 1; b = imp(); a = (a == b)
+        return a
+
+    def imp():
+        nonlocal i
+        a = orr()
+        if peek() == '=>':
+            i += 1; b = imp(); return (not a) or b
+        return a
+
+    def orr():
+        nonlocal i
+        a = andd()
+        while peek() == '|':
+            i += 1; b = andd(); a = a or b
+        return a
+
+    def andd():
+        nonlocal i
+        a = nott()
+        while peek() == '&':
+            i += 1; b = nott(); a = a and b
+        return a
+
+    def nott():
+        nonlocal i
+        if peek() == '!':
+            i += 1; return not nott()
+        return atom()
+
+    def atom():
+        nonlocal i
+        t = toks[i]; i += 1
+        if t == '(':
+            a = iff(); i += 1; return a
+        name = t.split('.')[-1]
+        if peek() in ('==', '!=', '>=', '<=', '<', '>'):
+            i += 2
+        return name in selected
+    return iff()
+
+
+def configurations(state):
+    """Car -> set of selected feature names, from a state (configurations are named after their car; unnamed
+    configurations of older states: 0, 1, 2 = EV3, CV2, CV1)."""
+    els = state[0]
+    confs = [u for u, e in els.items() if e['cls'] == 'Configuration']
+    confs.sort(key=lambda u: els[u]['frag'])
+    out = {}
+    for default, cu in zip(['EV3', 'CV2', 'CV1'], confs):
+        car = els[cu].get('name') or default
+        out[car] = {e['name'] for u, e in els.items() if e['parent'] == cu and str(e['attrs'].get('isSelected')).lower() == 'true'}
+    return out
+
+
+def constraint_info(folder, state):
+    """Constraint changes and checks of an S2 / S5 test, with the configurations that violate each changed constraint and
+    the artefacts realising the features it names (correspondences tag "" in the state after the test)."""
+    p = os.path.join(folder, 'constraints.json')
+    if not os.path.exists(p):
+        return None, set()
+    data = json.load(open(p))
+    els, corr = state
+    feature_of = {e['name']: u for u, e in els.items() if e['cls'] == 'Feature' and e['file'] == 'karaceing.uvl'}
+    arts = {}
+    for a, b, t in corr:
+        if t != '':
+            continue
+        for f, x in ((a, b), (b, a)):
+            if f in els and els[f]['file'] == 'karaceing.uvl' and x in els and els[x]['file'] not in ('karaceing.uvl', 'karaceing.config'):
+                arts.setdefault(f, []).append(x)
+    confs = configurations(state)
+    show = set()
+    for ch in data['changes']:
+        ch['violatedBy'] = [car for car, sel in confs.items() if not holds(ch['constraint'], sel)]
+        ch['selection'] = {f: [f in confs[c] for c in ('EV3', 'CV2', 'CV1')] for f in ch['features']}
+        aff = []
+        for fname in ch['features']:
+            fu = feature_of.get(fname)
+            if fu is None:
+                aff.append(dict(feature=fname, artefacts=[])); continue
+            lst = []
+            for x in sorted(set(arts.get(fu, [])), key=lambda u: (els[u]['file'], els[u]['name'] or '')):
+                lst.append([els[x]['file'], els[x]['name'], els[x]['cls'], x])
+            aff.append(dict(feature=fname, uuid=fu, artefacts=lst))
+            show.add(fu)
+            show.update(x for x in arts.get(fu, []) if els[x]['cls'] != 'Requirement')
+        ch['affected'] = aff
+    checks = [dict(label=c['label'], n=c['report']['constraints'],
+                   v=[[x['constraint'], x['message']] for x in c['report']['violations']]) for c in data['checks']]
+    return dict(changes=data['changes'], checks=checks), show
+
+
 # ------------------------------------------------------------------ diff -> nodes and edges for the page
 def build(snap_dir, init_index):
     tests, families = parse_tests()
@@ -174,7 +289,8 @@ def build(snap_dir, init_index):
         chg = {}
         for u, ch in d['changed']:
             st.setdefault(u, 'chg'); chg[u] = {k: [b, a] for k, (b, a) in ch.items()}
-        show = set(st)
+        cons, affected = constraint_info(folder, after)
+        show = set(st) | affected
         for a, b, _ in d['corr_added'] + d['corr_removed']:
             show.update(x for x in (a, b) if x != states.LITERAL)
 
@@ -228,11 +344,29 @@ def build(snap_dir, init_index):
                 n['cc'] = cc[n['k']]
                 if n['s'] == 'ctx':
                     n['s'] = 'lnk'
+        # constraint scenarios: the features named by the changed constraints and their artefacts
+        for nd in nodes:
+            if nd['s'] == 'ctx' and any(nd['k'] == key(u) for u in affected):
+                nd['s'] = 'aff'
+        if cons:
+            for c in cons['changes']:
+                for a in c['affected']:
+                    a['k'] = key(a['uuid']) if a.get('uuid') in show else None
+                    for art in a['artefacts']:
+                        art[3] = key(art[3]) if art[3] in show else None
+            for a, b, t_ in after[1]:
+                if t_ == '' and a in affected and b in affected and [key(a), key(b), t_, 'ctx'] not in edges:
+                    edges.append([key(a), key(b), t_, 'ctx'])
+            entry['cons'] = cons
         # unchanged correspondences of changed instances (context), from the state after the scenario
         changed = {u for u, s in st.items() if s in ('chg', 'mov')}
         for a, b, t_ in after[1]:
             if (a in changed or b in changed) and a in show and b in show and [key(a), key(b), t_, 'add'] not in edges:
                 edges.append([key(a), key(b), t_, 'ctx'])
+        ocl_file = os.path.join(folder, 'ocl.json')
+        if os.path.exists(ocl_file):          # VitruvOCL check of the configurations after the test
+            o = json.load(open(ocl_file))
+            entry['ocl'] = dict(n=o['constraints'], v=[[x['constraint'], x['message']] for x in o['violations']], e=o['notEvaluated'])
         entry.update(status='executed', nodes=nodes, edges=edges, steps=steps_of(folder),
                      counts=dict(added=len(d['added']), removed=len(d['removed']), moved=len(d['moved']), changed=len(d['changed']),
                                  corr_added=len(d['corr_added']), corr_removed=len(d['corr_removed']),

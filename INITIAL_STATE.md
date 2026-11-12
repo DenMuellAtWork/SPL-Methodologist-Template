@@ -65,7 +65,9 @@ VSUM. No reaction runs while it is loaded.
 correspondences at start-up. That is not a VSUM artefact, and it hides the initial state behind test code.
 
 **P3 – The provided metamodels are used as they are.**
-- `UVL.ecore` and `configurationsMM.ecore` are unchanged.
+- `UVL.ecore` is unchanged. `configurationsMM.ecore` only has `Configuration.name` and the back-reference
+  `Feature.configuration` (opposite of the containment `Configuration.feature`, not stored in the file) added
+  (2026-10-27), so that the configurations can be referred to by the name of their car.
 - `cad.ecore` only has `Object` renamed to `DocumentObject` (approved). The name `Object` clashes with
   `java.lang.Object` in the generated code.
 - What a provided metamodel cannot express is left out, and the gap is documented (section 7).
@@ -184,23 +186,23 @@ feature of a group below the root feature" (`getRootFeatureOfDomain`, `isRootFea
 and `RootFeatureToX` triggers on a feature with the domain root's name directly below the root.
 Putting all nine domain roots into one group would hide all but the first.
 
-### 3.2 `karaceing.config` (`configurationsMM.ecore`, unchanged)
+### 3.2 `karaceing.config` (`configurationsMM.ecore`, with `Configuration.name`)
 
-| Configuration | Index | Features | Selected |
-|---|---|---|---|
-| EV3 (25e) | 0 | 259 | 177 |
-| CV2 (25h, hydrogen) | 1 | 259 | 162 |
-| CV1 (19c, petrol) | 2 | 259 | 133 |
+| Configuration (`name`) | Car | Index | Features | Selected |
+|---|---|---|---|---|
+| `EV3` | EV3 (25e) | 0 | 259 | 177 |
+| `CV2` | CV2 (25h, hydrogen) | 1 | 259 | 162 |
+| `CV1` | CV1 (19c, petrol) | 2 | 259 | 133 |
 
 **Contents:**
-- Each configuration contains *every* feature as a configuration `Feature` (`name`, `isSelected`), in
+- Each configuration is named after its car and contains *every* feature as a configuration `Feature` (`name`, `isSelected`), in
   the order of the feature tree, with `PLVersion = 1`. This is the state `feature2config` produces,
   since it adds every new feature to every configuration.
 - Open design decisions are completed with the example completion from the configuration files, so
   each configuration is a complete product.
 - Before writing, the generator checked each configuration against the group semantics and all
   113 constraints; all three are valid products.
-- Configurations have no name attribute, so EV3, CV2 and CV1 are identified by their index.
+- Configurations are identified by their name (EV3, CV2, CV1); VitruvOCL checks that the names are unique (`C3_ConfigurationNameUnique`).
 
 ---
 
@@ -407,7 +409,7 @@ counts) and a browser with search. For any selected instance it draws the same k
 above.
 
 **How the scenarios change the state.** At the bottom, the explorer has a section *Evolution scenarios*. It lists all
-51 concrete scenarios; scenarios 2 and 5 are shown as not executable (constraints via VitruvOCL). For each
+51 concrete scenarios; scenarios 2 and 5 change the VitruvOCL constraint store (see `VITRUVOCL.md`). For each
 of the 36 executed scenarios it shows:
 - the description from the test;
 - the number of added and removed instances and correspondences;
@@ -596,7 +598,9 @@ itself (R10). Steps of the report on these artefacts are documented in `REPORT_S
    - the operands of `BinaryConst` / `Predicate` are non-containment.
 
    The 113 constraints are therefore used only to check the configurations during generation and to
-   derive the overlaps (5.2). They will be added later as VitruvOCL constraints (scenarios 2 and 5).
+   derive the overlaps (5.2). They are checked on the configurations of the VSUM with VitruvOCL
+   (`feature_constraints.ocl`, generated; together with the tree structure in `feature_tree.ocl`, see
+   `VITRUVOCL.md`); the initial state satisfies all of them.
 2. **Feature values per car.** Configuration features have only `name` and `isSelected`. The value
    of a typed feature is stored in the artefact (CAD sketch constraint, thermal `temperatureResistance`)
    with one value, the first car's.

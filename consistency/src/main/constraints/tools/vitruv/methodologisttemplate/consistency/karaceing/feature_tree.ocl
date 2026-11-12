@@ -1,0 +1,112 @@
+-- KA-RaceIng product line: the tree structure of the feature model as VitruvOCL (OCL#) constraints.
+--
+-- The configurations (configurationsMM.ecore) have a name (the car: EV3, CV2, CV1) and store a name and isSelected
+-- per feature; every configuration feature refers to its configuration (Feature.configuration, the opposite of
+-- Configuration.feature). Whether a configuration is a valid product is checked here, against the feature model as it is
+-- stored in the VSUM (UVL.ecore). The constraints are generic: they read the feature tree (groups and their kinds)
+-- at evaluation time, so they stay correct when the feature model evolves (features added, removed or moved).
+--
+-- Which configuration and which feature: the tree rules T1-T6 are stated per configuration feature (context
+-- configurationPackage::Feature), i.e. per decision "feature X in configuration c". A violation is therefore reported
+-- once per configuration and feature. The message names the feature ({self.name}) and the configuration
+-- ({self.configuration}). OCL# interpolates only features of self, not paths such as {self.configuration.name}, so
+-- {self.configuration} prints the configuration object ("...ConfigurationImpl@<id> (name: EV3, PLVersion: 1)");
+-- FeatureModelConstraints (vsum tests) shortens it to its name ('configuration "EV3"'). Rules stated on a
+-- configuration name it with {self.name}. C3 checks that configuration names identify the configurations.
+--
+-- Links used:
+--   * configuration feature -> its configuration: self.configuration;
+--   * configuration feature <-> UVL feature: by name (feature2config names configuration features after their
+--     feature; names are unique in the feature model). C1 and C2 check that every feature has exactly this
+--     counterpart, linked by the correspondence of feature2config (tag ""), in every configuration. Evaluating the
+--     correspondence operator (~) inside the tree rules would be correct as well, but Vitruvius looks up
+--     correspondences by scanning the whole correspondence model, which makes it minutes instead of seconds;
+--   * UVL feature -> parent feature: the feature one of whose groups (children) contains the feature;
+--   * "X is selected in configuration c": c.feature.exists(f | f.name == X.name and f.isSelected).
+--
+-- Group semantics (UVL): Mandatory - every child is selected with the parent; Optional - no restriction;
+-- Alternative - exactly one child; Or - at least one child; Cardinality [lower..upper] - number of selected
+-- children. Groups that became empty (a feature was removed, see KARACEING.md, open question 2) impose nothing.
+-- A feature that is missing from a configuration is reported by C1, not by the tree rules.
+--
+-- The cross-tree constraints of the product line are generated into feature_constraints.ocl.
+
+-- T1: the root feature is selected in every configuration.
+context configurationPackage::Feature inv T1_RootFeatureSelected:
+    @severity CRITICAL
+    @message "{self.name} (the root feature) is not selected in configuration {self.configuration}"
+    UVLPackage::FeatureTree.allInstances().forAll(t | t.root.feature.forAll(r | r.name == self.name implies self.isSelected))
+
+-- T2: a selected feature has a selected parent feature (equivalently: deselecting a feature deselects its subtree).
+context configurationPackage::Feature inv T2_SelectedFeatureHasSelectedParent:
+    @severity CRITICAL
+    @message "{self.name} is selected in configuration {self.configuration}, but its parent feature is not"
+    let parents = UVLPackage::Feature.allInstances().select(p | p.children.exists(g | g.feature.exists(u | u.name == self.name)))
+    in self.isSelected implies
+        parents.forAll(p | self.configuration.feature.exists(f | f.name == p.name and f.isSelected))
+
+-- T3: Mandatory group - all children of a selected feature are selected. Stated per child, so the violation names
+-- the mandatory feature that is missing.
+context configurationPackage::Feature inv T3_MandatoryChildrenSelected:
+    @severity CRITICAL
+    @message "{self.name} is mandatory, but not selected in configuration {self.configuration}, in which its parent feature is selected"
+    let parents = UVLPackage::Feature.allInstances().select(p | p.children.exists(g |
+            g.oclIsKindOf(UVLPackage::Mandatory) and g.feature.exists(u | u.name == self.name)))
+    in parents.forAll(p | self.configuration.feature.exists(f | f.name == p.name and f.isSelected) implies self.isSelected)
+
+-- T4: Alternative group - exactly one child of a selected feature is selected.
+context configurationPackage::Feature inv T4_AlternativeExactlyOne:
+    @severity CRITICAL
+    @message "{self.name} is selected in configuration {self.configuration}, but not exactly one feature of its alternative group is"
+    let features = UVLPackage::Feature.allInstances().select(u | u.name == self.name)
+    in self.isSelected implies features.forAll(u |
+        u.children.select(g | g.oclIsKindOf(UVLPackage::Alternative)).forAll(g |
+            g.feature.isEmpty() or
+            g.feature.select(child | self.configuration.feature.exists(f | f.name == child.name and f.isSelected)).size() == 1))
+
+-- T5: Or group - at least one child of a selected feature is selected.
+context configurationPackage::Feature inv T5_OrAtLeastOne:
+    @severity CRITICAL
+    @message "{self.name} is selected in configuration {self.configuration}, but no feature of its or-group is"
+    let features = UVLPackage::Feature.allInstances().select(u | u.name == self.name)
+    in self.isSelected implies features.forAll(u |
+        u.children.select(g | g.oclIsKindOf(UVLPackage::Or)).forAll(g |
+            g.feature.isEmpty() or
+            g.feature.exists(child | self.configuration.feature.exists(f | f.name == child.name and f.isSelected))))
+
+-- T6: Group cardinality [lower..upper] - the number of selected children of a selected feature is in range
+-- (an upper bound below 0 means unbounded). The KA-RaceIng feature model has no cardinality groups; the rule keeps
+-- the check complete for the UVL metamodel.
+context configurationPackage::Feature inv T6_GroupCardinality:
+    @severity CRITICAL
+    @message "{self.name} is selected in configuration {self.configuration}, but the number of selected features of its cardinality group is out of range"
+    let features = UVLPackage::Feature.allInstances().select(u | u.name == self.name)
+    in self.isSelected implies features.forAll(u |
+        u.children.select(g | g.oclIsKindOf(UVLPackage::Cardinality)).forAll(g |
+            let n = g.feature.select(child | self.configuration.feature.exists(f | f.name == child.name and f.isSelected)).size(),
+                lower = g.oclAsType(UVLPackage::Cardinality).lower,
+                upper = g.oclAsType(UVLPackage::Cardinality).upper
+            in n >= lower and (upper < 0 or n <= upper)))
+
+-- C1: every feature of the feature model has a counterpart, with the same name and linked by a correspondence, in
+-- every configuration (feature2config adds new features to all configurations; the removal ConfigCPR removes them).
+-- A configuration without a decision for a feature is incomplete. The rule is stated per feature of the feature
+-- model: a missing configuration feature has no instance that could be reported, so the message names the feature,
+-- not the configuration.
+context UVLPackage::Feature inv C1_FeatureInEveryConfiguration:
+    @severity MAJOR
+    @message "Feature {self.name} has no corresponding configuration feature in every configuration"
+    configurationPackage::Configuration.allInstances().forAll(c | c.feature.select(f | f.name == self.name).exists(~))
+
+-- C2: every configuration feature corresponds to the feature of the feature model with its name.
+context configurationPackage::Feature inv C2_ConfigurationFeatureInFeatureModel:
+    @severity MAJOR
+    @message "Configuration feature {self.name} of configuration {self.configuration} corresponds to no feature of the feature model with that name"
+    UVLPackage::Feature.allInstances().select(u | u.name == self.name).exists(~)
+
+-- C3: every configuration has a name that no other configuration has (violations, scenarios and tests refer to the
+-- configurations by name).
+context configurationPackage::Configuration inv C3_ConfigurationNameUnique:
+    @severity MAJOR
+    @message "Configuration {self.name} has an empty name or shares its name with another configuration"
+    not (self.name == "") and configurationPackage::Configuration.allInstances().select(c | c.name == self.name).size() == 1

@@ -81,6 +81,7 @@ public abstract class KARaceIngTestBase {
     protected void openInitialState(Path storageFolder) {
         this.storageFolder = storageFolder;
         userInteraction = new TestUserInteraction();
+        constraintStore = ConstraintStore.create(storageFolder);
         vsum = InitialStateLoader.load(storageFolder, KARaceIngChangePropagationSpecifications.all(), userInteraction, message -> {
             notifications.add(message);
             notificationsOfPropagation.add(message);
@@ -135,11 +136,56 @@ public abstract class KARaceIngTestBase {
         return without;
     }
 
+    /**
+     * System property to switch off the VitruvOCL check of the configurations after every test
+     * ({@code -Dkaraceing.ocl=false}); on by default.
+     */
+    public static final String OCL_PROPERTY = "karaceing.ocl";
+
+    /** The result of the last VitruvOCL check of the configurations (see {@link #checkConfigurations()}). */
+    protected FeatureModelConstraints.Report lastConfigurationCheck;
+
+    /**
+     * Checks the configurations of the VSUM against the feature model with VitruvOCL (tree structure and cross-tree
+     * constraints, see {@link FeatureModelConstraints}).
+     */
+    protected FeatureModelConstraints.Report checkConfigurations() {
+        lastConfigurationCheck = FeatureModelConstraints.check(vsum, constraintStore.files());
+        return lastConfigurationCheck;
+    }
+
+    /**
+     * The constraint store of this VSUM: the VitruvOCL files of the feature model, copied into the storage folder
+     * (scenarios 2 and 5 add and remove cross-tree constraints there).
+     */
+    protected ConstraintStore constraintStore;
+
+    /** Checks recorded by a scenario (label -> report), written to the snapshot with the constraint changes. */
+    private final List<String[]> recordedChecks = new ArrayList<>();
+
+    /** Checks the configurations and records the result under the label (shown in the explorer). */
+    protected FeatureModelConstraints.Report checkAndRecord(String label) {
+        FeatureModelConstraints.Report report = checkConfigurations();
+        recordedChecks.add(new String[] { label, report.toJson() });
+        System.out.println("[VitruvOCL] " + label + ": " + report.summary());
+        return report;
+    }
+
+    private static boolean oclEnabled() {
+        return !"false".equalsIgnoreCase(System.getProperty(OCL_PROPERTY, "true"));
+    }
+
     @AfterEach
     void disposeVsum(TestInfo testInfo) {
         if (vsum != null) {
             // the rule must hold after every evolution step: every artefact corresponds to a feature
             List<String> without = artefactsWithoutFeature();
+            // the configurations are checked against the feature model after every evolution step and the result
+            // is recorded (it is asserted by the tests that expect a certain result)
+            if (oclEnabled()) {
+                FeatureModelConstraints.Report report = checkConfigurations();
+                System.out.println("[VitruvOCL] " + testInfo.getDisplayName() + ": " + report.summary());
+            }
             vsum.dispose();
             org.junit.jupiter.api.Assertions.assertTrue(without.isEmpty(), "artefacts without feature after the test: " + without);
             if (snapshotsEnabled()) {
@@ -147,6 +193,14 @@ public abstract class KARaceIngTestBase {
                 copyFolder(storageFolder, target);
                 try {
                     Files.writeString(target.resolve("propagation.json"), "[" + String.join(",\n", propagationLog) + "]");
+                    if (lastConfigurationCheck != null) {
+                        Files.writeString(target.resolve("ocl.json"), lastConfigurationCheck.toJson());
+                    }
+                    if (!constraintStore.changes().isEmpty() || !recordedChecks.isEmpty()) {
+                        Files.writeString(target.resolve("constraints.json"), "{\"changes\":" + constraintStore.changesJson() + ",\"checks\":["
+                                + recordedChecks.stream().map(c -> "{\"label\":" + ConstraintStore.json(c[0]) + ",\"report\":" + c[1] + "}")
+                                        .collect(Collectors.joining(",")) + "]}");
+                    }
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
@@ -287,13 +341,10 @@ public abstract class KARaceIngTestBase {
 
     // ------------------------------------------------------------------ configurations
 
-    /** The configuration of the car (EV3, CV2, CV1 are the configurations 0, 1, 2 of the configuration model). */
+    /** The configuration of the car (configurations are named after their car: EV3, CV2, CV1). */
     protected Configuration configuration(View view, String car) {
-        int index = InitialStateLoader.CARS.indexOf(car);
-        if (index < 0) {
-            throw new AssertionError("unknown car " + car);
-        }
-        return root(view, ConfigurationModel.class).getConfiguration().get(index);
+        return root(view, ConfigurationModel.class).getConfiguration().stream().filter(c -> car.equals(c.getName())).findFirst()
+                .orElseThrow(() -> new AssertionError("no configuration " + car));
     }
 
     protected Configuration readConfiguration(String name) {
@@ -308,6 +359,18 @@ public abstract class KARaceIngTestBase {
         configurationPackage.Feature configFeature = configFeature(readConfiguration(car), feature);
         org.junit.jupiter.api.Assertions.assertNotNull(configFeature, feature + " added to the configuration of " + car);
         org.junit.jupiter.api.Assertions.assertFalse(configFeature.isIsSelected(), feature + " not selected in " + car);
+    }
+
+    /** Selects or deselects features in the configuration of the car (one change; the configurations have no reactions). */
+    protected void setSelected(String car, java.util.Map<String, Boolean> selection) {
+        change(List.of(ConfigurationModel.class), view -> {
+            Configuration configuration = configuration(view, car);
+            selection.forEach((feature, selected) -> {
+                configurationPackage.Feature f = configFeature(configuration, feature);
+                assertNotNull(f, feature + " in the configuration of " + car);
+                f.setIsSelected(selected);
+            });
+        });
     }
 
     protected static configurationPackage.Feature configFeature(Configuration configuration, String name) {

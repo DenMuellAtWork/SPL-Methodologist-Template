@@ -6,6 +6,7 @@
   <foreignModel>configurationsMM.ecore</foreignModel>
   <genPackages prefix="ConfigurationPackage" disposableProviderFactory="true" ecorePackage="configurationsMM.ecore#/">
     <genClasses ecoreClass="configurationsMM.ecore#//Configuration">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute configurationsMM.ecore#//Configuration/name"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute configurationsMM.ecore#//Configuration/PLVersion"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference configurationsMM.ecore#//Configuration/feature"/>
     </genClasses>
@@ -15,6 +16,7 @@
     <genClasses ecoreClass="configurationsMM.ecore#//Feature">
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute configurationsMM.ecore#//Feature/name"/>
       <genFeatures createChild="false" ecoreFeature="ecore:EAttribute configurationsMM.ecore#//Feature/isSelected"/>
+      <genFeatures property="None" notify="false" createChild="false" ecoreFeature="ecore:EReference configurationsMM.ecore#//Feature/configuration"/>
     </genClasses>
   </genPackages>
 </genmodel:GenModel>

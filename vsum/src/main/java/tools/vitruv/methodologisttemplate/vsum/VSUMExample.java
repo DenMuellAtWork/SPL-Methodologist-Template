@@ -49,6 +49,7 @@ public class VSUMExample {
 
       ConfigurationModel configModel = (ConfigurationModel) v.getRootObjects(ConfigurationModel.class).iterator().next();
       Configuration config = ConfigurationPackageFactory.eINSTANCE.createConfiguration();
+      config.setName("Brake");
       config.setPLVersion(1);
       configModel.getConfiguration().add(config);
     });
@@ -104,11 +105,11 @@ public class VSUMExample {
   }
 
   private static VirtualModel createDefaultVirtualModel(Path storagePath) {
-    return new VirtualModelBuilder()
+    return tools.vitruv.methodologisttemplate.vsum.VsumBuilding.build(new VirtualModelBuilder()
         .withStorageFolder(storagePath)
         .withUserInteractorForResultProvider(new TestUserInteraction.ResultProvider(new TestUserInteraction()))
         .withChangePropagationSpecifications(new Feature2configChangePropagationSpecification(),new Feature2cadChangePropagationSpecification(),new Cad2brakesystemChangePropagationSpecification(),new Brakesystem2cadChangePropagationSpecification())
-        .buildAndInitialize();
+        );
   }
 
   private static View getDefaultView(VirtualModel vsum) {

@@ -16,6 +16,7 @@
   --add: #15803d; --del: #b91c1c; --chg: #7c3aed; --mov: #0369a1; --ctx: #94a3b8;
   --add-bg: #dcfce7; --del-bg: #fee2e2; --chg-bg: #ede9fe; --mov-bg: #e0f2fe;
   --lnk: #0f766e; --lnk-bg: #ccfbf1;
+  --aff: #b45309; --aff-bg: #fef3c7;
   --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
@@ -27,6 +28,7 @@
   --add: #4ade80; --del: #f87171; --chg: #c4b5fd; --mov: #7dd3fc; --ctx: #5b6677;
   --add-bg: #12351f; --del-bg: #3b1414; --chg-bg: #2a2143; --mov-bg: #0c2a3d;
   --lnk: #5eead4; --lnk-bg: #0d3530;
+  --aff: #fbbf24; --aff-bg: #3a2a0a;
   color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0f141a; --surface: #161e28; --ink: #e5eaf1; --muted: #93a0b2; --line: #2b3645; --focus: #5ec8dc;
@@ -36,6 +38,7 @@
   --add: #4ade80; --del: #f87171; --chg: #c4b5fd; --mov: #7dd3fc; --ctx: #5b6677;
   --add-bg: #12351f; --del-bg: #3b1414; --chg-bg: #2a2143; --mov-bg: #0c2a3d;
   --lnk: #5eead4; --lnk-bg: #0d3530;
+  --aff: #fbbf24; --aff-bg: #3a2a0a;
   color-scheme: dark }
 
 html, body { background: var(--bg); color: var(--ink); }
@@ -48,7 +51,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 0; text-transform: uppercase; le
 .lede { margin: 0; color: var(--muted); max-width: 75ch; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px 18px; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
 .facts b { color: var(--ink); font-weight: 600; }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; display: grid; gap: 10px; align-content: start; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
 .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
 .scroll-x { overflow-x: auto; min-width: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); align-items: center; }
@@ -61,6 +64,25 @@ h2 { font-size: 13px; font-weight: 600; margin: 0; text-transform: uppercase; le
 .chip { font: 500 12px var(--sans); border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 3px 10px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 .chip[aria-pressed="false"] { color: var(--muted); opacity: 0.6; }
 .chip:focus-visible, button:focus-visible, input:focus-visible, .row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.oclsum { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.oclsum b { color: var(--ink); font-weight: 600; }
+.ocllist { display: grid; gap: 6px; max-height: 620px; overflow-y: auto; padding-right: 4px; }
+.ocr { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
+.ocr.bad { border-color: color-mix(in srgb, var(--del) 55%, var(--line)); }
+.ocr .top { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+.ocr .cid { font: 600 12px var(--mono); }
+.ocr .txt { font: 12.5px var(--mono); overflow-wrap: anywhere; }
+.ocr .txt a, .ocr .viol a { cursor: pointer; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.ocr .txt a:hover, .ocr .viol a:hover { text-decoration-color: var(--focus); }
+.ocr .meta { font-size: 12px; color: var(--muted); }
+.ocr .viol { font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.ocr details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.ocr pre, .ocldet pre { margin: 4px 0 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.kind { font: 600 10.5px var(--sans); text-transform: uppercase; letter-spacing: .05em; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.ocldet summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.ocldet ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12.5px; }
+.ocldet .mono { font-family: var(--mono); }
+#oclQ { font: 13px var(--sans); padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); width: min(100%, 420px); }
 .main { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 18px; align-items: start; }
 @media (max-width: 860px) { .main { grid-template-columns: minmax(0, 1fr); } }
 .models { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -101,7 +123,9 @@ td.nw { white-space: nowrap; }
 .sbtn[aria-current="true"] { background: var(--hl); }
 .sbtn .sid { font: 500 12px var(--mono); min-width: 46px; color: var(--muted); }
 .sbtn.off { color: var(--muted); }
-.sdetail { display: grid; gap: 12px; min-width: 0; }
+.sdetail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.panel > * { min-width: 0; }
+.sdetail > * { min-width: 0; overflow-wrap: anywhere; }
 .sdetail h3 { font-size: 18px; margin: 0; text-wrap: balance; }
 .sdetail p { margin: 0; max-width: 90ch; }
 .deltas { display: flex; flex-wrap: wrap; gap: 6px; font-variant-numeric: tabular-nums; }
@@ -109,6 +133,15 @@ td.nw { white-space: nowrap; }
 .dl.add { color: var(--add); background: var(--add-bg); } .dl.del { color: var(--del); background: var(--del-bg); }
 .dl.chg { color: var(--chg); background: var(--chg-bg); } .dl.mov { color: var(--mov); background: var(--mov-bg); }
 .dl.lnk { color: var(--lnk); background: var(--lnk-bg); }
+.dl.aff { color: var(--aff); background: var(--aff-bg); }
+.cons { display: grid; gap: 8px; }
+.cons pre { margin: 0; font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.cons table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.cons th, .cons td { text-align: left; border-bottom: 1px solid var(--line); padding: 4px 6px; vertical-align: top; }
+.cons td.mono { font-family: var(--mono); overflow-wrap: anywhere; }
+.cons .sel { font: 600 12px var(--mono); }
+.cons a { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 2px; }
+.cons ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; }
 .endst { font: 500 10.5px var(--mono); padding: 0 6px; border-radius: 999px; border: 1px solid currentColor; margin-left: 4px; white-space: nowrap; }
 .endst.add { color: var(--add); } .endst.del { color: var(--del); } .endst.ex { color: var(--lnk); }
 .k-cadd { color: var(--add); } .k-cdel { color: var(--del); }
@@ -185,6 +218,25 @@ svg .r:hover rect { fill: var(--hl); }
     </section>
   </div>
 
+  <section class="panel" aria-labelledby="ocl-h" id="oclPanel">
+    <div class="panel-head">
+      <h2 id="ocl-h">Feature-model constraints checked with VitruvOCL</h2>
+      <div class="chips" id="oclChips" role="toolbar" aria-label="Filter constraints"></div>
+    </div>
+    <p class="note">The configurations EV3, CV2 and CV1 are checked against the feature model with VitruvOCL (OCL# files next to the
+      reactions in <code>consistency/src/main/constraints/…/karaceing</code>, see VITRUVOCL.md). <b>Tree structure</b>
+      (<code>feature_tree.ocl</code>): generic rules that read the feature tree stored in the VSUM, so they follow every evolution of
+      the feature model. <b>Cross-tree constraints</b> (<code>feature_constraints.ocl</code>): generated from the role models by
+      <code>oclgen.py</code>, one invariant per constraint on every configuration; each test works on a copy of the files in the storage folder of
+      its VSUM (the constraint store), which scenarios 2 and 5 change. Feature names are links into the instance browser;
+      “violated in” opens the scenario.</p>
+    <div class="oclsum" id="oclSum"></div>
+    <input type="search" id="oclQ" placeholder="Filter constraints by id or feature, e.g. C039 or HydrogenTank" aria-label="Filter constraints">
+    <div class="ocllist" id="oclList"></div>
+    <details class="ocldet"><summary id="oclSkipH"></summary><div id="oclSkip"></div></details>
+    <details class="ocldet"><summary id="oclDemoH"></summary><div id="oclDemo"></div></details>
+  </section>
+
   <section class="panel" aria-labelledby="sc-h">
     <div class="panel-head">
       <h2 id="sc-h">Evolution scenarios: how they change the state</h2>
@@ -192,6 +244,7 @@ svg .r:hover rect { fill: var(--hl); }
         <span><i class="dot" style="background:var(--add)"></i>added</span><span><i class="dot" style="background:var(--del)"></i>removed</span>
         <span><i class="dot" style="background:var(--chg)"></i>changed</span><span><i class="dot" style="background:var(--mov)"></i>moved</span>
         <span><i class="dot" style="background:var(--lnk)"></i>existing, correspondence added or removed</span>
+        <span><i class="dot" style="background:var(--aff)"></i>named by a changed constraint, or realises such a feature (S2 / S5)</span>
         <span class="rel"><svg width="22" height="14" aria-hidden="true"><path d="M4 0 V9 H20" fill="none" stroke="var(--tree)" stroke-width="1.2"/></svg>containment (inside one model)</span>
         <span class="rel"><svg width="40" height="14" aria-hidden="true"><path d="M5 7 H33" stroke="var(--surface)" stroke-width="5"/><path d="M5 7 H31" stroke="var(--add)" stroke-width="2"/><circle cx="5" cy="7" r="3.5" fill="var(--add)"/><path d="M29 2 L38 7 L29 12 z" fill="var(--add)"/></svg>correspondence (VSUM correspondence model, left object ● → right object)</span>
         <span>line style = tag: <i class="sw t0"></i> "" <i class="sw t1"></i> overlap <i class="sw t2"></i> requirement</span>
@@ -200,7 +253,9 @@ svg .r:hover rect { fill: var(--hl); }
     <p class="note">Recorded from the scenario tests: each test starts from the initial state, makes the modeller's change in one model and
       answers the dialogs of the reactions. The diagram compares the state after the test with the initial state (instances matched by their
       Vitruvius UUID); the log lists what the modeller changed, what the reactions changed in which model, the dialogs answered and the
-      notifications sent to the stakeholder roles. Family R contains the KA-RaceIng scenarios of the Inconsistency Scenarios TechReport,
+      notifications sent to the stakeholder roles. After each scenario the three configurations are checked against the evolved feature model
+      with VitruvOCL (tree structure and the 100 Boolean cross-tree constraints); scenarios marked ⚠ leave a configuration that is no longer
+      a valid product. Family R contains the KA-RaceIng scenarios of the Inconsistency Scenarios TechReport,
       which exercise the attribute-level overlap rules (see REPORT_SCENARIOS.md). In the correspondence table of the explorer above,
       every overlap shows its kind (K1–K11, hover for the description).</p>
     <div class="scen">
@@ -245,7 +300,8 @@ const SVGNS = 'http://www.w3.org/2000/svg';
   document.getElementById('facts').innerHTML =
     `<span><b>${F.length}</b> models</span><span><b>${N.toLocaleString('en')}</b> instances</span>` +
     `<span><b>${C.length.toLocaleString('en')}</b> correspondences</span>` +
-    `<span><b>${t[0].toLocaleString('en')}</b> tag ""</span><span><b>${t[1]}</b> overlap</span><span><b>${t[2].toLocaleString('en')}</b> requirement</span>`;
+    `<span><b>${t[0].toLocaleString('en')}</b> tag ""</span><span><b>${t[1]}</b> overlap</span><span><b>${t[2].toLocaleString('en')}</b> requirement</span>` +
+    (D.ocl ? `<span><b>${D.ocl.rules.length}</b> VitruvOCL constraints on the configurations</span>` : '');
 })();
 
 // ---------------------------------------------------------------- model map
@@ -572,7 +628,7 @@ function drawFocus(f) {
 const SC = D.sc;
 const FAMILY = {1: 'S1 · feature added', 2: 'S2 · constraint added', 3: 'S3 · artefact added', 4: 'S4 · feature removed',
   5: 'S5 · constraint removed', 6: 'S6 · artefact removed', 7: 'R · TechReport KA-RaceIng scenarios (overlap rules)'};
-const STATE_SYM = {add: '+', del: '−', chg: '~', mov: '↷', lnk: '⇄', ctx: ''};
+const STATE_SYM = {add: '+', del: '−', chg: '~', mov: '↷', lnk: '⇄', aff: '◆', ctx: ''};
 let curScen = null;
 (function scenarioList() {
   if (!SC) return;
@@ -581,7 +637,8 @@ let curScen = null;
   SC.scenarios.forEach((sc, k) => {
     if (sc.family !== fam) { fam = sc.family; h += `<h3>${esc(FAMILY[fam])}</h3>`; }
     const off = sc.status !== 'executed';
-    h += `<button class="sbtn${off ? ' off' : ''}" data-k="${k}" aria-current="false"><span class="sid">${esc(sc.id)}</span><span>${esc(sc.title)}${off ? ` <span class="sub">(${/^Out of scope/.test(sc.disabled || '') ? 'out of scope' : 'not executable'})</span>` : ''}</span></button>`;
+    const bad = sc.ocl && sc.ocl.v.length ? ` <span class="sub" title="configurations violate constraints of the feature model (VitruvOCL)">⚠ invalid configuration</span>` : '';
+    h += `<button class="sbtn${off ? ' off' : ''}" data-k="${k}" aria-current="false"><span class="sid">${esc(sc.id)}</span><span>${esc(sc.title)}${bad}${off ? ` <span class="sub">(${/^Out of scope/.test(sc.disabled || '') ? 'out of scope' : 'not executable'})</span>` : ''}</span></button>`;
   });
   el.innerHTML = h;
   el.querySelectorAll('.sbtn').forEach(b => b.addEventListener('click', () => showScenario(+b.dataset.k)));
@@ -613,7 +670,17 @@ function showScenario(k) {
   h += `<div class="deltas">${chips.map(([k2, t]) => `<span class="dl ${k2}">${esc(t)}</span>`).join('')}</div>`;
   h += `<div class="scroll-x"><svg id="sdiff" role="img" aria-label="Changes of scenario ${esc(sc.id)}"></svg></div>`;
   h += `<p class="note">Grey rows are unchanged containers shown for orientation. Badges at the right end count the correspondences an instance gained (+) or lost (−). <b>Hover an instance to show only its correspondences</b>, click to pin that view, double-click an instance of the initial state to open it in the correspondence explorer above.</p>`;
+  if (sc.cons) h += consBlock(sc);
   h += corrTable(sc);
+  if (sc.ocl) {
+    const v = sc.ocl.v, byC = new Map();
+    v.forEach(([c, m]) => { if (!byC.has(c)) byC.set(c, []); byC.get(c).push(m); });
+    h += `<h2>Configurations checked with VitruvOCL</h2>`;
+    h += byC.size === 0
+      ? `<p class="note"><span class="dl add">valid</span> All ${sc.ocl.n} constraints of the feature model (tree structure and cross-tree constraints) are satisfied by the three configurations after this scenario.</p>`
+      : `<p class="note"><span class="dl del">${byC.size} of ${sc.ocl.n} constraints violated</span> The configurations no longer form valid products of the evolved feature model:</p><ul class="notes">` +
+        [...byC].map(([c, ms]) => `<li><span class="role">${esc(c)}</span> ${ms.map(esc).join('<br>')}</li>`).join('') + '</ul>';
+  }
   h += '<h2>Propagation log</h2><ol class="steps">';
   sc.steps.forEach((commit, ci) => {
     const hopsOf = commit.hops || commit;
@@ -647,8 +714,33 @@ function showScenario(k) {
   });
   h += '</ol>';
   det.innerHTML = h;
-  det.querySelectorAll('.ctab a[data-i]').forEach(a => a.addEventListener('click', () => { focusOn(+a.dataset.i); document.getElementById('fx-h').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
+  det.querySelectorAll('.ctab a[data-i], .cons a[data-i]').forEach(a => a.addEventListener('click', () => { focusOn(+a.dataset.i); document.getElementById('fx-h').scrollIntoView({behavior: 'smooth', block: 'start'}); }));
   drawDiff(sc);
+}
+function consBlock(sc) {
+  const C2 = sc.cons;
+  let h = '<h2>Constraint store: change and affected artefacts</h2><div class="cons">';
+  h += `<p class="note">The cross-tree constraints are VitruvOCL invariants in the constraint store of the VSUM (<code>constraints/feature_constraints.ocl</code> in its storage folder). The scenario changes the store; the artefacts affected are the artefacts that realise the features the constraint names (◆ in the diagram).</p>`;
+  C2.changes.forEach(c => {
+    h += `<div><span class="dl ${c.op === 'added' ? 'add' : 'del'}">${c.op === 'added' ? 'constraint added' : 'constraint removed'}</span> <b class="mono">${esc(c.id)}</b> <span class="sub">(${esc(c.source)})</span> <span class="mono">${esc(c.constraint)}</span></div>`;
+    if (c.valueParts.length) h += `<p class="note">Value comparison <span class="mono">${esc(c.valueParts.join('; '))}</span> is not checkable on configurations (they store no values): only the presence part is checked.</p>`;
+    h += `<pre>${esc(c.ocl)}</pre>`;
+    h += `<p class="note">${c.op === 'added' ? 'Configurations in the state after the scenario that violate it' : 'Configurations in the state after the scenario that it would reject'}: ${c.violatedBy.length ? c.violatedBy.map(x => `<span class="dl del">${esc(x)}</span>`).join(' ') : '<span class="dl add">none</span>'}</p>`;
+    h += '<div class="scroll-x"><table><thead><tr><th>Feature</th><th>EV3</th><th>CV2</th><th>CV1</th><th>Affected artefacts (realising the feature)</th></tr></thead><tbody>' +
+      c.affected.map(a => {
+        const sel = c.selection[a.feature] || [];
+        const byFile = new Map(); a.artefacts.forEach(([f, n, cl, k]) => { if (!byFile.has(f)) byFile.set(f, []); byFile.get(f).push([n, cl, k]); });
+        const arts = [...byFile].map(([f, xs]) => `<div><span class="sub">${esc(f)}</span> ` + (xs.length > 12 && xs[0][1] === 'Requirement' ? `${xs.length} requirements: ` : '') +
+          xs.slice(0, 40).map(([n, cl, k]) => typeof k === 'number' ? `<a data-i="${k}">${esc(n)}</a>` : esc(n)).join(', ') + (xs.length > 40 ? ` … (+${xs.length - 40})` : '') + '</div>').join('');
+        const fl = typeof a.k === 'number' ? `<a data-i="${a.k}">${esc(a.feature)}</a>` : esc(a.feature);
+        return `<tr><td class="mono">${fl}</td>${[0, 1, 2].map(j => `<td class="sel">${sel[j] === undefined ? '–' : sel[j] ? '✓' : '·'}</td>`).join('')}<td class="mono">${arts || '<span class="sub">none</span>'}</td></tr>`;
+      }).join('') + '</tbody></table></div>';
+  });
+  h += '<div><b>Checks with VitruvOCL during the scenario</b></div><ol>' + C2.checks.map(k => {
+    const vs = [...new Set(k.v.map(x => x[0]))];
+    return `<li>${esc(k.label)}: ${vs.length ? `<span class="dl del">${vs.length} of ${k.n} violated</span> <span class="mono">${esc(vs.join(', '))}</span>` : `<span class="dl add">all ${k.n} satisfied</span>`}</li>`;
+  }).join('') + '</ol></div>';
+  return h;
 }
 function corrTable(sc) {
   const byK = new Map(sc.nodes.map(n => [String(n.k), n]));
@@ -691,8 +783,8 @@ function drawDiff(sc) {
   const colX = []; let x = 10; used.forEach((_, i) => { colX[i] = x; x += colW[i] + GAPX; });
   const W = x - GAPX + 60;
   const pos = new Map(); const parts = []; let H = 0;
-  const SCOL = {add: 'var(--add)', del: 'var(--del)', chg: 'var(--chg)', mov: 'var(--mov)', lnk: 'var(--lnk)'};
-  const SBG = {add: 'var(--add-bg)', del: 'var(--del-bg)', chg: 'var(--chg-bg)', mov: 'var(--mov-bg)', lnk: 'var(--lnk-bg)'};
+  const SCOL = {add: 'var(--add)', del: 'var(--del)', chg: 'var(--chg)', mov: 'var(--mov)', lnk: 'var(--lnk)', aff: 'var(--aff)'};
+  const SBG = {add: 'var(--add-bg)', del: 'var(--del-bg)', chg: 'var(--chg-bg)', mov: 'var(--mov-bg)', lnk: 'var(--lnk-bg)', aff: 'var(--aff-bg)'};
   used.forEach(([c], ci) => {
     let y = 10;
     c.forEach(f => {
@@ -758,4 +850,66 @@ if (SC) {
     if (j >= 0) showScenario(j);
   });
 }
+// ---------------------------------------------------------------- VitruvOCL constraints
+(function oclPanel() {
+  const O = D.ocl;
+  if (!O) { document.getElementById('oclPanel').remove(); return; }
+  // where each constraint is violated: the scenarios (from the snapshots of the tests)
+  const violatedIn = new Map();
+  (SC ? SC.scenarios : []).forEach((sc, k) => {
+    if (!sc.ocl) return;
+    const seen = new Set();
+    sc.ocl.v.forEach(([c, m]) => {
+      if (!violatedIn.has(c)) violatedIn.set(c, []);
+      if (!seen.has(c)) { violatedIn.get(c).push({k, msgs: []}); seen.add(c); }
+      violatedIn.get(c).at(-1).msgs.push(m);
+    });
+  });
+  const init = O.demos.find(d => /^The initial state/.test(d.title));
+  const nTree = O.rules.filter(r => r.kind === 'tree').length, nCross = O.rules.length - nTree;
+  const nBad = O.rules.filter(r => violatedIn.has(r.id)).length;
+  const nSc = SC ? SC.scenarios.filter(sc => sc.ocl).length : 0, nScBad = SC ? SC.scenarios.filter(sc => sc.ocl && sc.ocl.v.length).length : 0;
+  document.getElementById('oclSum').innerHTML =
+    `<span><b>${nTree}</b> tree-structure rules</span><span><b>${nCross}</b> cross-tree constraints</span><span><b>${O.skipped.length}</b> of them with a value comparison (presence part only)</span>` +
+    (init ? `<span>initial state: <span class="dl ${init.v.length ? 'del' : 'add'}">${init.v.length ? init.v.length + ' violated' : 'all satisfied'}</span></span>` : '') +
+    (nSc ? `<span>after the scenario tests: <b>${nSc - nScBad}</b> of ${nSc} valid, <b>${nBad}</b> constraints violated in at least one</span>` : '');
+  const FEAT = O.features;
+  const linkFeatures = t => esc(t).replace(/\b(?:[a-z]+\.)?([A-Z][A-Za-z0-9]*)\b/g, (m, n) => FEAT[n] !== undefined ? `<a data-f="${FEAT[n]}">${m}</a>` : m);
+  const FILTERS = [['all', 'All'], ['tree', 'Tree structure'], ['cross', 'Cross-tree'], ['bad', 'Violated in a scenario']];
+  let filter = 'all';
+  const chips = document.getElementById('oclChips');
+  chips.innerHTML = FILTERS.map(([k, l]) => `<button class="chip" aria-pressed="${k === filter}" data-k="${k}">${l}</button>`).join('');
+  chips.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+    filter = b.dataset.k; chips.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b)); render();
+  }));
+  const q = document.getElementById('oclQ');
+  q.addEventListener('input', render);
+  function render() {
+    const term = q.value.trim().toLowerCase();
+    const rows = O.rules.filter(r => (filter === 'all' || (filter === 'bad' ? violatedIn.has(r.id) : r.kind === filter)) &&
+      (!term || (r.id + ' ' + r.text + ' ' + r.ocl).toLowerCase().includes(term)));
+    document.getElementById('oclList').innerHTML = rows.length ? rows.map(r => {
+      const vi = violatedIn.get(r.id) || [];
+      const where = r.kind === 'tree' ? 'feature_tree.ocl' : `feature_constraints.ocl · from ${r.src}`;
+      return `<div class="ocr${vi.length ? ' bad' : ''}"><div class="top"><span class="cid">${esc(r.id)}</span><span class="kind">${r.kind === 'tree' ? 'tree structure' : 'cross-tree'}</span>` +
+        `<span class="meta">context ${esc(r.ctx)} · ${esc(r.sev)} · ${esc(where)}</span></div>` +
+        `<div class="txt">${linkFeatures(r.text)}</div>` +
+        (r.value ? `<div class="meta">value comparison <span class="mono">${esc(r.value)}</span> not checkable on configurations: presence part only</div>` : '') +
+        (vi.length ? `<div class="viol"><span class="dl del">violated in</span>${vi.map(x => `<a data-s="${x.k}" title="${esc(x.msgs.join('\n'))}">${esc(SC.scenarios[x.k].id)}</a>`).join('')}</div>`
+                   : (init ? `<div class="viol"><span class="dl add">satisfied</span><span class="meta">initial state and every scenario test</span></div>` : '')) +
+        `<details><summary>OCL#</summary><pre>context ${esc(r.ctx)} inv ${esc(r.id)}:\n    @severity ${esc(r.sev)}\n    @message "${esc(r.msg)}"\n${esc(r.ocl.replace(/^/gm, '    '))}</pre></details></div>`;
+    }).join('') : '<p class="note">No constraint matches.</p>';
+  }
+  document.getElementById('oclList').addEventListener('click', e => {
+    const a = e.target.closest('a'); if (!a) return;
+    if (a.dataset.f !== undefined) { focusOn(+a.dataset.f); document.getElementById('fx-h').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+    if (a.dataset.s !== undefined) { showScenario(+a.dataset.s); document.getElementById('sdetail').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+  });
+  render();
+  document.getElementById('oclSkipH').textContent = `${O.skipped.length} value comparisons that cannot be checked on configurations`;
+  document.getElementById('oclSkip').innerHTML = '<p class="note">These constraints compare values of typed features; the configuration metamodel stores only name and isSelected, so only their presence part is checked (decision 2026-10-26).</p><ul>' +
+    O.skipped.map(x => `<li><span class="mono">${esc(x.id)}</span>: <span class="mono">${esc(x.text)}</span></li>`).join('') + '</ul>';
+  document.getElementById('oclDemoH').textContent = `FeatureModelConstraintsTest: ${O.demos.length} tests that each rule detects a broken configuration`;
+  document.getElementById('oclDemo').innerHTML = '<ul>' + O.demos.map(d => `<li>${esc(d.title)} — ${d.v.length ? `<span class="dl del">${d.v.length} violated</span> <span class="mono">${esc(d.v.join(', '))}</span>` : '<span class="dl add">all satisfied</span>'}</li>`).join('') + '</ul>';
+})();
 </script>

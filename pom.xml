@@ -9,7 +9,7 @@
   <parent>
     <groupId>tools.vitruv</groupId>
     <artifactId>parent</artifactId>
-    <version>3.3.2</version>
+    <version>4.0.0</version>
   </parent>
 
   <!-- Project Information -->
@@ -29,7 +29,7 @@
   </modules>
 
   <properties>
-    <vitruv.version>3.2.3</vitruv.version>
+    <vitruv.version>4.0.0</vitruv.version>
   </properties>
 
   <dependencyManagement>
@@ -43,6 +43,11 @@
       <dependency>
         <groupId>tools.vitruv</groupId>
         <artifactId>tools.vitruv.change.composite</artifactId>
+        <version>${vitruv.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>tools.vitruv</groupId>
+        <artifactId>tools.vitruv.change.correspondence</artifactId>
         <version>${vitruv.version}</version>
       </dependency>
       <dependency>
@@ -90,7 +95,17 @@
       <dependency>
         <groupId>org.junit.jupiter</groupId>
         <artifactId>junit-jupiter-api</artifactId>
-        <version>6.0.3</version>
+        <version>6.1.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter-engine</artifactId>
+        <version>6.1.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.junit.platform</groupId>
+        <artifactId>junit-platform-launcher</artifactId>
+        <version>6.1.0</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

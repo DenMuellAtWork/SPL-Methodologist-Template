@@ -16,8 +16,8 @@ Output : <OUT> is the storage folder of a VSUM, in the same layout that Vitruviu
 The UVL and configuration metamodels are used exactly as provided: the feature model contains the
 feature tree only (typed features carry an Integer attribute); cross-tree constraints cannot be
 expressed with the UVL metamodel and are not part of the model (they are only used here to check
-that the three configurations are valid). Configurations have no name: EV3, CV2, CV1 are the
-configurations 0, 1, 2 of the configuration model.
+that the three configurations are valid). The configurations are named after their car (EV3, CV2, CV1,
+in this order in the configuration model).
 
 Correspondence tags: ''            feature <-> artefact (FCPR), uvl <-> config, feature <-> config feature
       'overlap'     artefact <-> semantically overlapping artefact of another domain (or the BOM)
@@ -227,7 +227,7 @@ CONFIG_FEATURE = {}
 for code, label, fn, col in CARS:
     iss = check_config(code)
     assert not iss, (code, iss)
-    conf = new('configurationsMM', 'Configuration', PLVersion=1)
+    conf = new('configurationsMM', 'Configuration', name=code, PLVersion=1)
     CONFIG_FEATURE[code] = {}
     for q in FEATURE:                                     # same order as the feature tree
         cf = new('configurationsMM', 'Feature', name=short(q), isSelected=selected(code, q))

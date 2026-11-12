@@ -37,12 +37,12 @@ public class TestUtil {
     public TestUserInteraction userInteraction = new TestUserInteraction();
 
     public InternalVirtualModel createDefaultVirtualModel(Path projectPath, Iterable<ChangePropagationSpecification> additionalCPS) {
-        InternalVirtualModel model = new VirtualModelBuilder()
+        InternalVirtualModel model = tools.vitruv.methodologisttemplate.vsum.VsumBuilding.build(new VirtualModelBuilder()
                 .withStorageFolder(projectPath)
                 .withUserInteractorForResultProvider(
                         new TestUserInteraction.ResultProvider(userInteraction))
                 .withChangePropagationSpecifications(additionalCPS)
-                .buildAndInitialize();
+                );
         model.setChangePropagationMode(ChangePropagationMode.TRANSITIVE_CYCLIC);
         return model;
     }
@@ -162,6 +162,7 @@ public class TestUtil {
 
     public Configuration createDefaultConfig(){
         Configuration config = ConfigurationPackageFactory.eINSTANCE.createConfiguration();
+        config.setName("Default");
         config.setPLVersion(0);
         return config;
     }

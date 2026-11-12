@@ -13,6 +13,13 @@
 
     <artifactId>tools.vitruv.methodologisttemplate.consistency</artifactId>
 
+    <properties>
+        <!-- Version of the Reactions language used to generate the Java code of the reactions. Defaults to the
+             Vitruvius version; it can be overridden on the command line (-Dreactions.codegen.version=...) to generate
+             with another language version, e.g. where the language of the Vitruvius version is not available. -->
+        <reactions.codegen.version>${vitruv.version}</reactions.codegen.version>
+    </properties>
+
     <name>Consistency</name>
     <description />
 
@@ -115,17 +122,17 @@
                     <dependency>
                         <groupId>tools.vitruv</groupId>
                         <artifactId>tools.vitruv.dsls.reactions.language</artifactId>
-                        <version>${vitruv.version}</version>
+                        <version>${reactions.codegen.version}</version>
                     </dependency>
                     <dependency>
                         <groupId>tools.vitruv</groupId>
                         <artifactId>tools.vitruv.dsls.reactions.runtime</artifactId>
-                        <version>${vitruv.version}</version>
+                        <version>${reactions.codegen.version}</version>
                     </dependency>
                     <dependency>
                         <groupId>tools.vitruv</groupId>
                         <artifactId>tools.vitruv.dsls.common</artifactId>
-                        <version>${vitruv.version}</version>
+                        <version>${reactions.codegen.version}</version>
                     </dependency>
                     <dependency>
                         <groupId>${project.groupId}</groupId>

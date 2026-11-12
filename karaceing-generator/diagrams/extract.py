@@ -28,7 +28,7 @@ for fi,fn in enumerate(FILES):
         p=idx.get(id(o.eContainer())) if o.eContainer() is not None else None
         extra={}
         if o.eClass.name=='Feature' and fn=='karaceing.config': extra['sel']=bool(o.isSelected)
-        if o.eClass.name=='Configuration': extra['name']=['EV3','CV2','CV1'][list(o.eContainer().configuration).index(o)]
+        if o.eClass.name=='Configuration' and not getattr(o,'name',None): extra['name']=['EV3','CV2','CV1'][list(o.eContainer().configuration).index(o)]   # unnamed (older states)
         els.append(dict(m=fi,p=p,c=o.eClass.name,n=extra.get('name') or nm(o),fr=frag,**({'s':extra['sel']} if 'sel' in extra else {})))
         byfrag[(fn,frag)]=i
 # UVL_MODEL literal pseudo element

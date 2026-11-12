@@ -74,13 +74,16 @@ public class Cad2BrakeDiskTest {
         CommittableView view = util.getDefaultView(vsum,
                 List.of(CAD_Model.class))
                 .withChangeRecordingTrait();
-        assertThrows(AssertionError.class, () -> {
+        // the unanswered dialog fails the propagation; since Vitruvius 4.0 the AssertionError of the test user
+        // interaction arrives wrapped in a RuntimeException
+        Throwable thrown = assertThrows(Throwable.class, () -> {
             util.modifyView(view, (CommittableView v) -> {
                 Namespace namespace = createDefaultNamespace();
                 namespace.setId("brakeDisk1");
                 v.getRootObjects(CAD_Model.class).iterator().next().getNamespaces().add(namespace);
             });
         });
+        Assertions.assertTrue(thrown instanceof AssertionError || thrown.getCause() instanceof AssertionError, String.valueOf(thrown));
     }
 
     @Test

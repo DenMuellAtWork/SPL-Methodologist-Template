@@ -30,6 +30,15 @@
             <version>${project.version}</version>
         </dependency>
 
+        <!-- VitruviusOCL: cross-model constraint language and evaluator (as in the Methodologist Template).
+             Its version is independent of vitruv.version; its Vitruvius dependencies are managed to vitruv.version
+             by the dependencyManagement of the parent pom. Requires JDK 21. -->
+        <dependency>
+            <groupId>tools.vitruv.dsls</groupId>
+            <artifactId>vitruvocl-language</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+        </dependency>
+
         <!-- Vitruvius dependencies -->
         <dependency>
             <groupId>tools.vitruv</groupId>
@@ -61,6 +70,16 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
