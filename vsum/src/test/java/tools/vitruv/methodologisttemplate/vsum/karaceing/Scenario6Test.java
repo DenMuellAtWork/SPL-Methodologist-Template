@@ -54,16 +54,17 @@ public class Scenario6Test extends KARaceIngTestBase {
     /**
      * 6.1-A Lidar bracket on the main hoop (CRASH / SIM). CRASH removes the lidar bracket. The trace link to
      * crash.MainHoop is removed (MainHoop keeps its other realisation, so the problem space is unchanged);
-     * the perception pose in SIM and the BOM item are removed via the overlap CPRs.
+     * the BOM item is deleted (1:1); the Simulation Engineer is notified about the perception pose, which she
+     * removes.
      */
     @Test
     @DisplayName("6.1-A Lidar bracket on the main hoop (CRASH / SIM)")
     public void scenario61A() {
-        answer("Delete counterpart", "[Overlap] LidarBracket was removed", "LidarPoseMainHoop (SIM)");
-        answer("Delete counterpart", "[Overlap] LidarBracket was removed", "(KA-RaceIng BOM)");
         answerRemainingDialogsWithDefaults();
 
         removeElement(CADDocument.class, "CRASH", "LidarBracket");
+        assertNotified("Simulation Engineer", "LidarBracket was removed", "LidarPoseMainHoop");
+        removeElement(SimulinkModel.class, null, "LidarPoseMainHoop");
 
         assertFalse(artefactsOf("MainHoop", "crash.cad").contains("LidarBracket"), "dangling feature link removed");
         assertTrue(artefactsOf("MainHoop", "crash.cad").contains("MainHoop"));
@@ -73,17 +74,17 @@ public class Scenario6Test extends KARaceIngTestBase {
 
     /**
      * 6.1-B Over-pressure relays of the H2 shutdown circuit (ELEC / DES). ELEC removes the over-pressure relay
-     * chain from elec.SDCHydrogen. The overlap CPR asks DES about the relay contacts of the pressure
-     * regulator, which are removed (to be replaced by a normally-closed switch).
+     * chain from elec.SDCHydrogen. The overlap CPR notifies the Design Engineer about the relay contacts of the
+     * pressure regulator, who removes them (to be replaced by a normally-closed switch); their BOM item follows.
      */
     @Test
     @DisplayName("6.1-B Over-pressure relays of the H2 shutdown circuit (ELEC / DES)")
     public void scenario61B() {
-        answer("Delete counterpart", "[Overlap] OverPressureRelayChain was removed", "RelayContacts (DES)");
-        answerAlways("Delete counterpart", "[Overlap]", "was removed", "(KA-RaceIng BOM)");
         answerRemainingDialogsWithDefaults();
 
         removeElement(ElectricalDesign.class, null, "OverPressureRelayChain");
+        assertNotified("Design Engineer", "OverPressureRelayChain", "was removed", "RelayContacts");
+        removeElement(CADDocument.class, "DES", "RelayContacts");
 
         assertFalse(existsIn(CADDocument.class, "DES", "RelayContacts"));
         assertFalse(existsIn(BOM.class, null, "DES-RelayContacts"));
@@ -93,12 +94,12 @@ public class Scenario6Test extends KARaceIngTestBase {
 
     /**
      * 6.1-C ROS1 nodes (SIM / ELEC). SIM deletes the ROS1 nodes of sim.ASStateMachine and sim.StatusIndication.
-     * The overlap CPR removes the obsolete ROS1 bridge port of the CarPC in the electrical design.
+     * The overlap CPR notifies the Electrical Engineer about the obsolete ROS1 bridge port of the CarPC, which
+     * she removes from the electrical design.
      */
     @Test
     @DisplayName("6.1-C ROS1 nodes (SIM / ELEC)")
     public void scenario61C() {
-        answerAlways("Delete counterpart", "[Overlap] ROS1", "ROS1BridgePort (ELEC)");
         answerRemainingDialogsWithDefaults();
 
         change(List.of(SimulinkModel.class), view -> {
@@ -106,6 +107,8 @@ public class Scenario6Test extends KARaceIngTestBase {
             EcoreUtil.remove(get(model, "ROS1StateMachineNode"));
             EcoreUtil.remove(get(model, "ROS1StatusNode"));
         });
+        assertNotified("Electrical Engineer", "ROS1StateMachineNode", "was removed", "ROS1BridgePort");
+        removeElement(ElectricalDesign.class, null, "ROS1BridgePort");
 
         assertFalse(existsIn(ElectricalDesign.class, null, "ROS1BridgePort"));
         assertTrue(existsIn(ElectricalDesign.class, null, "CarPC"));
@@ -113,15 +116,17 @@ public class Scenario6Test extends KARaceIngTestBase {
 
     /**
      * 6.1-D TS-connector check (ELEC / SIM). ELEC removes the plug-detection circuit from elec.TSWiring. The
-     * TS activation logic in SIM still waits for the plug-detection signal: the overlap CPR removes it.
+     * TS activation logic in SIM still waits for the plug-detection signal: the overlap CPR notifies the
+     * Simulation Engineer, who removes it.
      */
     @Test
     @DisplayName("6.1-D TS-connector check (ELEC / SIM)")
     public void scenario61D() {
-        answer("Delete counterpart", "[Overlap] PlugDetectionCircuit was removed", "PlugDetectionSignal (SIM)");
         answerRemainingDialogsWithDefaults();
 
         removeElement(ElectricalDesign.class, null, "PlugDetectionCircuit");
+        assertNotified("Simulation Engineer", "PlugDetectionCircuit", "was removed", "PlugDetectionSignal");
+        removeElement(SimulinkModel.class, null, "PlugDetectionSignal");
 
         assertFalse(existsIn(SimulinkModel.class, null, "PlugDetectionSignal"));
         assertFalse(artefactsOf("TSWiring", "elec.electrical").contains("PlugDetectionCircuit"));
@@ -131,13 +136,13 @@ public class Scenario6Test extends KARaceIngTestBase {
     /**
      * 6.2-A VDC Simulink model replaced by C++ (SIM / KIN). SIM deletes the Simulink model of
      * sim.VehicleDynamicsControl; KIN moves the vehicle parameters (kinematics tables) to the C++ parameter
-     * file, so the overlapping sketch is deleted. The kinematics tables were the only realisation of
+     * file: the overlap CPR notifies the Kinematics Engineer, who deletes the overlapping sketch. The kinematics
+     * tables were the only realisation of
      * kin.KinematicsForTyreModel: the reverse Feature CPR asks, and the feature is removed (also from EV3, CV1).
      */
     @Test
     @DisplayName("6.2-A VDC Simulink model replaced by C++ (SIM / KIN)")
     public void scenario62A() {
-        answer("Delete counterpart", "[Overlap] VDCParameterSet was removed", "KinematicsTables (KIN)");
         answer("Remove feature", "[FCPR] The feature KinematicsForTyreModel has no realisation");
         answerRemainingDialogsWithDefaults();
 
@@ -146,6 +151,8 @@ public class Scenario6Test extends KARaceIngTestBase {
             EcoreUtil.remove(get(model, "VDCSimulinkModel"));
             EcoreUtil.remove(get(model, "VDCParameterSet"));
         });
+        assertNotified("Kinematics Engineer", "VDCParameterSet", "was removed", "KinematicsTables");
+        removeElement(CADDocument.class, "KIN", "KinematicsTables");
 
         assertFalse(existsIn(CADDocument.class, "KIN", "KinematicsTables"));
         boolean featureStillExists = read(List.of(UVLModel.class),
@@ -157,12 +164,11 @@ public class Scenario6Test extends KARaceIngTestBase {
     /**
      * 6.2-B Old inverter after the XPulse change (ELEC / SIM). ELEC removes the old inverter. The overlap CPRs
      * remove the old inverter interface blocks of the power limitation and the regeneration in SIM and the
-     * BOM item; sim.PowerLimitation and sim.Regeneration keep their realisation.
+     * BOM item (1:1, no dialog); sim.PowerLimitation and sim.Regeneration keep their realisation.
      */
     @Test
     @DisplayName("6.2-B Old inverter after the XPulse change (ELEC / SIM)")
     public void scenario62B() {
-        answerAlways("Delete counterpart", "[Overlap] OldInverter was removed");
         answerRemainingDialogsWithDefaults();
 
         removeElement(ElectricalDesign.class, null, "OldInverter");
@@ -176,16 +182,17 @@ public class Scenario6Test extends KARaceIngTestBase {
 
     /**
      * 6.2-C BSPD inspection test (VAL / ELEC). VAL removes the BSPD signal-injection test; ELEC removes the
-     * test-signal connector of the BSPD via the overlap CPR. The trace link from
+     * test-signal connector of the BSPD after the overlap CPR notified the Electrical Engineer. The trace link from
      * elec.BrakeSystemPlausibilityDevice to the connector is removed; the feature keeps its circuit.
      */
     @Test
     @DisplayName("6.2-C BSPD inspection test (VAL / ELEC)")
     public void scenario62C() {
-        answer("Delete counterpart", "[Overlap] BSPDSignalInjectionTest was removed", "BSPDTestConnector (ELEC)");
         answerRemainingDialogsWithDefaults();
 
         removeElement(TestBenchConfiguration.class, null, "BSPDSignalInjectionTest");
+        assertNotified("Electrical Engineer", "BSPDSignalInjectionTest", "was removed", "BSPDTestConnector");
+        removeElement(ElectricalDesign.class, null, "BSPDTestConnector");
 
         assertFalse(existsIn(ElectricalDesign.class, null, "BSPDTestConnector"));
         assertEquals(List.of("BrakeSystemPlausibilityDevice"), artefactsOf("BrakeSystemPlausibilityDevice", "elec.electrical"));
@@ -212,15 +219,15 @@ public class Scenario6Test extends KARaceIngTestBase {
 
     /**
      * 6.4-A CV1-chassis adapter (DES / THERMO). DES deletes the adapter frame (keeping the feature for now);
-     * THERMO deletes the overlapping engine-conversion analysis (overlap CPR); the Variability Engineer THERMO
+     * the Thermodynamics Engineer is notified about the overlapping engine-conversion analysis (overlap CPR); the
+     * Variability Engineer THERMO
      * removes thermo.EngineConversionToHydrogen and its realisation. CV2 no longer contains the feature.
      */
     @Test
     @DisplayName("6.4-A CV1-chassis adapter (DES / THERMO)")
     public void scenario64A() {
         answer("Keep feature", "[FCPR] The feature TankSystemIntegration has no realisation");
-        answer("Delete counterpart", "[Overlap] CV1ChassisAdapterFrame was removed", "EngineConversionAnalysis (THERMO)");
-        answerAlways("Delete artefact", "[FCPR] The feature EngineConversionToHydrogen was removed");
+                answerAlways("Delete artefact", "[FCPR] The feature EngineConversionToHydrogen was removed");
         answerRemainingDialogsWithDefaults();
 
         removeElement(CADDocument.class, "DES", "CV1ChassisAdapterFrame");
@@ -228,7 +235,8 @@ public class Scenario6Test extends KARaceIngTestBase {
 
         assertFalse(existsIn(ThermalAnalysisModel.class, null, "EngineConversionAnalysis"));
         assertFalse(existsIn(ThermalAnalysisModel.class, null, "EngineConversionToHydrogen"));
-        assertTrue(existsIn(CADDocument.class, "DES", "HydrogenConversionParts"), "kept (overlap answered with keep)");
+        assertNotified("Thermodynamics Engineer", "CV1ChassisAdapterFrame", "was removed", "EngineConversionAnalysis");
+        assertTrue(existsIn(CADDocument.class, "DES", "HydrogenConversionParts"), "kept (no 1:1 counterpart of the analysis)");
         assertNull(configFeature(readConfiguration("CV2"), "EngineConversionToHydrogen"));
         assertTrue(artefactsOf("TankSystemIntegration", "des.cad").isEmpty(), "TankSystemIntegration kept without realisation");
     }

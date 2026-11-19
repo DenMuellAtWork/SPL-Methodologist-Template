@@ -145,7 +145,7 @@ Semantic overlaps between roles come from three sources (section 5.2):
 
 Every overlap is classified into one of the kinds K1–K11 (`docs/OVERLAP_CATALOGUE.md`, generated). The kind
 says what the two elements share (geometry and mass, mounting, supplier data, signals, …) and which
-attribute-level rule propagates it (`KARaceIngOverlapRules`, rules AR1–AR13).
+attribute-level rule propagates it (rules AR1–AR13 in the overlap reactions `karaceing/overlap/Overlap*To*.reactions`).
 
 **P9 – Traces from requirements are kept apart from overlaps, and reach every artefact of the mapped features.**
 A requirement and the artefact that realises it are not "the same thing in two models". They are a
@@ -157,7 +157,7 @@ artefacts of its feature.
 
 **P10 – Derived values are consistent in the initial state.**
 Values that the overlap rules derive are already derived in the initial state: the mass and material of every
-BOM item are computed from the CAD geometry (same formulas as `KARaceIngOverlapRules`), the mass, inertia and
+BOM item are computed from the CAD geometry (same formulas as `OverlapUtil`), the mass, inertia and
 heat capacity of the simulated brake discs as well, and the signal parameters of the ABS and BOTS blocks mirror
 the pins of the electrical devices. So a scenario test sees only the differences its own change causes.
 
@@ -511,12 +511,14 @@ tests that name one of its elements; it is generated together with the initial s
 
 Overlaps are stored once per pair (duplicates are removed) and link *artefacts*, never features.
 They are used by the `Overlap<Src>To<Tgt>` reactions on two levels:
-- **element level:** a new element below an artefact with overlaps triggers a counterpart in the other model
-  (created, linked or ignored); removing an artefact asks what to do with its counterparts;
+- **element level (no dialogs):** a new element below an artefact with a 1:1 overlap gets its counterpart
+  automatically (CAD part / ELEC device → BOM item, ELEC device → Simulink block, KIN tyre set → Simulink parameter
+  set); removing such an element deletes its counterpart. For all other overlaps the owner of the counterpart is
+  notified;
 - **attribute level:** an attribute or structure change of an artefact, or of an element below it, is propagated
-  to the counterparts by the rules AR1–AR13 (`KARaceIngOverlapRules`): derived values are written (mass,
-  material, specification, signals, part numbers, thermal data, expected results), everything else is notified
-  to the owner of the counterpart. See `REPORT_SCENARIOS.md`.
+  to the counterparts by the rules AR1–AR13 (written in the overlap reactions): derived values are written (mass,
+  material, specification, signals, part numbers, thermal data, expected results), mismatches that cannot be
+  resolved automatically are notified to the owner of the counterpart. See `KARACEING.md` and `REPORT_SCENARIOS.md`.
 
 ### 5.3 Tag `"requirement"` – requirement traces (2,722)
 

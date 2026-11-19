@@ -40,8 +40,9 @@ import tools.vitruv.methodologisttemplate.model.thermal.ThermalSystem;
 /**
  * Scenario 3: a new solution-space artefact is added in one domain (concrete instances 3.1-A to 3.4-B).
  * The reverse Feature CPRs ask whether the new artefact is represented by a new feature, mapped to an
- * existing feature, or kept as a realisation detail; the overlap CPRs propagate the new artefact to the
- * overlapping artefacts of other domains; the ConfigCPRs add new features to all configurations.
+ * existing feature, or kept as a realisation detail; the overlap CPRs create 1:1 counterparts (BOM items,
+ * Simulink blocks) without asking and notify the owners of the other overlapping artefacts; the ConfigCPRs add
+ * new features to all configurations.
  */
 public class Scenario3Test extends KARaceIngTestBase {
 
@@ -93,16 +94,15 @@ public class Scenario3Test extends KARaceIngTestBase {
     /**
      * 3.1-A XPulse inverter in the electrical design (ELEC / SIM). The Electrical Engineer adds the XPulse
      * inverter (ANF-608) to the HV system. The reverse Feature CPR adds the missing motor-controller
-     * feature below elec.HighVoltage; the overlap CPR creates the inverter interface in the traction-system
-     * control of SIM, whose power limitation and regeneration use the inverter parameters.
+     * feature below elec.HighVoltage; the traction-system control of SIM mirrors the devices of the HV system
+     * (old inverter), so the overlap CPR creates the inverter block there (1:1, no dialog), and the new inverter
+     * is ordered like the old one (BOM item).
      */
     @Test
     @DisplayName("3.1-A XPulse inverter in the electrical design (ELEC / SIM)")
     public void scenario31A() {
         answer("New feature", "[FCPR] The new Device XPulseInverter in the ELEC model has no feature");
         answer("Optional", "[FCPR] In which kind of group below HighVoltage should the new feature XPulseInverter");
-        answer("Create counterpart", "[Overlap] XPulseInverter was added to HighVoltage (ELEC)", "TractionSystemControl (SIM)");
-        answer("SubSystem", "[Overlap] Which kind of element should the counterpart of XPulseInverter");
         answerRemainingDialogsWithDefaults();
 
         addDevice("HighVoltage", "XPulseInverter", DeviceKind.INVERTER);
@@ -118,29 +118,28 @@ public class Scenario3Test extends KARaceIngTestBase {
 
     /**
      * 3.1-B Lidar mount at the nose (CRASH / AERO). The Crash Structure Engineer adds a lidar bracket at the
-     * anti-intrusion plate. The reverse Feature CPR maps it to crash.AntiIntrusionPlate, the overlap CPR
-     * reserves the space in front of the AIP in the AERO nose / front-wing model.
+     * anti-intrusion plate. The reverse Feature CPR maps it to crash.AntiIntrusionPlate; the overlap CPR
+     * notifies the Aerodynamics Engineer, who has to reserve the space in front of the AIP in the nose /
+     * front-wing model (CAD parts are not mirrored across roles).
      */
     @Test
     @DisplayName("3.1-B Lidar mount at the nose (CRASH / AERO)")
     public void scenario31B() {
         answer("Existing feature", "[FCPR] The new Box NoseLidarBracket in the CRASH model has no feature");
         answer("AntiIntrusionPlate", "[FCPR] To which existing feature should NoseLidarBracket");
-        answer("Create counterpart", "[Overlap] NoseLidarBracket was added to AntiIntrusionPlate (CRASH)", "AeroDevices (AERO)");
-        answer("Box", "[Overlap] Which kind of element should the counterpart of NoseLidarBracket");
         answerRemainingDialogsWithDefaults();
 
         addToCad("CRASH", "AntiIntrusionPlate", box("NoseLidarBracket"));
 
         assertEquals(List.of("AntiIntrusionPlate"), featuresOf("crash.cad", "NoseLidarBracket"));
-        assertTrue(correspondingNames("crash.cad", "NoseLidarBracket", "overlap", "aero.cad").contains("NoseLidarBracket"));
+        assertNotified("Aerodynamics Engineer", "AntiIntrusionPlate", "NoseLidarBracket added", "AeroDevices", "CFD");
     }
 
     /**
      * 3.1-C ROS2 software stack (SIM). The Simulation Engineer adds ROS2 nodes for the AS state machine and
      * the safety monitoring. The reverse Feature CPR maps them to sim.ASStateMachine / sim.ASFunctionalSafety;
-     * the overlap CPR links the state-machine node to the CarPC of the electrical design, whose network
-     * configuration has to follow the migration.
+     * the overlap CPR notifies the Electrical Engineer, whose AS electrics (CarPC network configuration) overlap
+     * the state machine and have to follow the migration.
      */
     @Test
     @DisplayName("3.1-C ROS2 software stack (SIM)")
@@ -149,8 +148,6 @@ public class Scenario3Test extends KARaceIngTestBase {
         answer("ASStateMachine", "[FCPR] To which existing feature should ROS2StateMachineNode");
         answer("Existing feature", "[FCPR] The new Block ROS2SafetyMonitorNode in the SIM model has no feature");
         answer("ASFunctionalSafety", "[FCPR] To which existing feature should ROS2SafetyMonitorNode");
-        answer("Link existing element", "[Overlap] ROS2StateMachineNode was added to ASStateMachine (SIM)", "AutonomousSystemElectrics (ELEC)");
-        answer("CarPC", "[Overlap] Which element of AutonomousSystemElectrics (ELEC) corresponds to ROS2StateMachineNode");
         answerRemainingDialogsWithDefaults();
 
         addSimulinkElement("ASStateMachine", "ROS2StateMachineNode", false);
@@ -158,21 +155,19 @@ public class Scenario3Test extends KARaceIngTestBase {
 
         assertEquals(List.of("ASStateMachine"), featuresOf("sim.simulink", "ROS2StateMachineNode"));
         assertEquals(List.of("ASFunctionalSafety"), featuresOf("sim.simulink", "ROS2SafetyMonitorNode"));
-        assertTrue(correspondingNames("sim.simulink", "ROS2StateMachineNode", "overlap", "elec.electrical").contains("CarPC"));
+        assertNotified("Electrical Engineer", "ROS2StateMachineNode", "was added to ASStateMachine", "AutonomousSystemElectrics");
     }
 
     /**
      * 3.1-D Analog manometer at the H2 tank (DES). The Design Engineer adds the manometer between the
      * on-tank device and the pressure regulator. The reverse Feature CPR maps it to des.PressureRegulator;
-     * the overlap CPR adds the manometer to the BOM.
+     * the tank is ordered, so the overlap CPR adds the manometer to the BOM (1:1, no dialog).
      */
     @Test
     @DisplayName("3.1-D Analog manometer at the H2 tank (DES)")
     public void scenario31D() {
         answer("Existing feature", "[FCPR] The new Box AnalogManometer in the DES model has no feature");
         answer("PressureRegulator", "[FCPR] To which existing feature should AnalogManometer");
-        answer("Create counterpart", "[Overlap] AnalogManometer was added to HydrogenTank (DES)", "(KA-RaceIng BOM)");
-        answer("Item", "[Overlap] Which kind of element should the counterpart of AnalogManometer");
         answerRemainingDialogsWithDefaults();
 
         addToCad("DES", "HydrogenTank", box("AnalogManometer"));
@@ -186,14 +181,12 @@ public class Scenario3Test extends KARaceIngTestBase {
 
     /**
      * 3.2-A Real-time battery cell model (SIM) and BMS interface (ELEC). SIM adds the real-time cell model
-     * (linked to the BMS of the electrical design via the overlap CPR); ELEC adds the cell-data CAN
-     * interface, which the reverse Feature CPR maps to elec.BatteryManagementSystem.
+     * (the overlap CPR notifies the Electrical Engineer, whose HV system overlaps the traction-system control);
+     * ELEC adds the cell-data CAN interface, which the reverse Feature CPR maps to elec.BatteryManagementSystem.
      */
     @Test
     @DisplayName("3.2-A Real-time battery cell model (SIM) and BMS interface (ELEC)")
     public void scenario32A() {
-        answer("Link existing element", "[Overlap] RealTimeCellModel was added to TractionSystemControl (SIM)", "HighVoltage (ELEC)");
-        answer("BatteryManagementSystem", "[Overlap] Which element of HighVoltage (ELEC) corresponds to RealTimeCellModel");
         answer("Existing feature", "[FCPR] The new Device CellDataCANInterface in the ELEC model has no feature");
         answer("BatteryManagementSystem", "[FCPR] To which existing feature should CellDataCANInterface");
         answerRemainingDialogsWithDefaults();
@@ -201,7 +194,7 @@ public class Scenario3Test extends KARaceIngTestBase {
         addSimulinkElement("TractionSystemControl", "RealTimeCellModel", true);
         addDevice("BatteryManagementSystem", "CellDataCANInterface", DeviceKind.CONTROL_UNIT);
 
-        assertTrue(correspondingNames("sim.simulink", "RealTimeCellModel", "overlap", "elec.electrical").contains("BatteryManagementSystem"));
+        assertNotified("Electrical Engineer", "RealTimeCellModel", "was added to TractionSystemControl", "HighVoltage");
         assertEquals(List.of("BatteryManagementSystem"), featuresOf("elec.electrical", "CellDataCANInterface"));
     }
 
@@ -230,8 +223,9 @@ public class Scenario3Test extends KARaceIngTestBase {
 
     /**
      * 3.2-C Water-injection system (THERMO) and intake (DES). THERMO adds the water-injection model (mapped
-     * to thermo.WaterInjection); DES adds injector bosses (mapped to des.IntakeSystem and linked to the
-     * THERMO model) and a water tank, for which a new feature des.WaterTank is added.
+     * to thermo.WaterInjection); DES adds injector bosses (mapped to des.IntakeSystem; the overlap CPR notifies
+     * the Thermodynamics Engineer, whose water-injection model overlaps the intake) and a water tank, for which a
+     * new feature des.WaterTank is added.
      */
     @Test
     @DisplayName("3.2-C Water-injection system (THERMO) and intake (DES)")
@@ -240,8 +234,6 @@ public class Scenario3Test extends KARaceIngTestBase {
         answer("WaterInjection", "[FCPR] To which existing feature should WaterInjectionModel");
         answer("Existing feature", "[FCPR] The new Box InjectorBosses in the DES model has no feature");
         answer("IntakeSystem", "[FCPR] To which existing feature should InjectorBosses");
-        answer("Link existing element", "[Overlap] InjectorBosses was added to IntakeSystem (DES)", "WaterInjection (THERMO)");
-        answer("WaterInjectionModel", "[Overlap] Which element of WaterInjection (THERMO) corresponds to InjectorBosses");
         answer("New feature", "[FCPR] The new Assembly WaterTank in the DES model has no feature");
         answer("Optional", "[FCPR] In which kind of group below IntakeSystem should the new feature WaterTank");
         answerRemainingDialogsWithDefaults();
@@ -257,7 +249,7 @@ public class Scenario3Test extends KARaceIngTestBase {
 
         assertEquals(List.of("WaterInjection"), featuresOf("thermo.thermal", "WaterInjectionModel"));
         assertEquals(List.of("IntakeSystem"), featuresOf("des.cad", "InjectorBosses"));
-        assertTrue(correspondingNames("des.cad", "InjectorBosses", "overlap", "thermo.thermal").contains("WaterInjectionModel"));
+        assertNotified("Thermodynamics Engineer", "IntakeSystem", "InjectorBosses added", "WaterInjection");
         assertEquals(List.of("WaterTank"), featuresOf("des.cad", "WaterTank"));
         assertAddedUnselected("CV2", "WaterTank");
     }
@@ -281,8 +273,9 @@ public class Scenario3Test extends KARaceIngTestBase {
     }
 
     /**
-     * 3.4-A Merged CarPC/MCU (ELEC) and software deployment (SIM). ELEC adds the merged compute unit; the
-     * overlap CPR re-targets the AS functions in SIM to it; the Variability Engineer SIM adds the
+     * 3.4-A Merged CarPC/MCU (ELEC) and software deployment (SIM). ELEC adds the merged compute unit; the AS
+     * state machine and the status indication of SIM mirror the devices of the AS electrics (ROS1 bridge port), so
+     * the overlap CPR creates a block for the unit in both (1:1, no dialog); the Variability Engineer SIM adds the
      * alternative sim.ComputePlatform = SeparateCarPCAndMCU | MergedComputeUnit, which is added to the
      * configuration of EV3 (not selected). The FCPR realises ComputePlatform as a Block of the SIM model;
      * since a Block cannot contain elements, the alternatives below it have no SIM realisation (the
@@ -291,8 +284,6 @@ public class Scenario3Test extends KARaceIngTestBase {
     @Test
     @DisplayName("3.4-A Merged CarPC/MCU (ELEC) and software deployment (SIM)")
     public void scenario34A() {
-        answer("Create counterpart", "[Overlap] MergedComputeUnit was added to AutonomousSystemElectrics (ELEC)", "ASStateMachine (SIM)");
-        answer("Block", "[Overlap] Which kind of element should the counterpart of MergedComputeUnit");
         // below the SIM model the FCPR offers the contained types of SimulinkModel (Block, connections, ...);
         // a Block contains nothing, so the two alternatives below ComputePlatform get no SIM element
         answerNewElementForFeature("ComputePlatform", "Block");

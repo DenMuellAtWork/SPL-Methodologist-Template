@@ -3,7 +3,7 @@
 Every correspondence tagged `overlap` in the initial state, with its kind, where it comes from and the scenario
 tests whose source code names one of the two elements. The kinds are motivated by the KA-RaceIng scenarios of the
 *Inconsistency Scenarios* TechReport (R1-R10, see REPORT_SCENARIOS.md); the rules AR1-AR13 are implemented in
-`KARaceIngOverlapRules` (consistency module) and run in the generated `Overlap<Src>To<Tgt>` reactions.
+the hand-written `Overlap<Src>To<Tgt>` reactions (consistency module, helpers in `OverlapUtil`).
 
 ## Kinds
 

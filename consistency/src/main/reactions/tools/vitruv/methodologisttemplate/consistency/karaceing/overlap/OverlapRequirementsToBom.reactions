@@ -1,224 +1,102 @@
-import tools.vitruv.methodologisttemplate.consistency.EMFUtil;
-import tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngUtil;
-import tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngOverlapRules;
+import static extension tools.vitruv.methodologisttemplate.consistency.karaceing.OverlapUtil.*
 import tools.vitruv.change.interaction.UserInteractionOptions.WindowModality
-import java.util.Arrays
-import tools.vitruv.methodologisttemplate.model.bom.BomPackage;
+import org.eclipse.emf.ecore.EObject
+import tools.vitruv.methodologisttemplate.model.bom.StringParameterValue
 
 import "http://vitruv.tools/methodologisttemplate/requirements" as req
 import "http://example.org/bom" as bom
 
-// Consistency between semantically overlapping artefacts (requirements -> bom), based on the correspondences
-// tagged "overlap" in the VSUM:
-// * a new element below an artefact that overlaps with bom artefacts gets a counterpart there (created or
-//   linked), or the overlap is ignored;
-// * when an artefact with overlapping bom artefacts is removed, the counterparts are deleted or kept;
-// * trace links (tag "requirement") of removed elements are removed; removing an element traced to requirements
-//   reports the violated requirements (rule AR10);
-// * attribute and structure changes of an artefact (or of an element below it) are propagated to the overlapping
-//   bom artefacts by the rules in KARaceIngOverlapRules (AR1-AR13): derived values are updated, everything that
-//   cannot be resolved automatically is notified to the owner of the counterpart.
+// Requirement traces requirements -> BOM (tag "requirement").
+// * A changed requirement text: the owners of the traced BOM artefacts are notified (Vitruvius cannot infer
+//   what it means for them).
+// * A removed requirement: its trace links are removed.
+// * AR9: changed allowed values of a requirement: the Procurement Manager is notified about traced BOM items whose
+//   material is no longer allowed.
 
 reactions: overlapRequirementsToBom
 in reaction to changes in req
 execute actions in bom
 
 
-reaction NewElementInRequirementsSpecificationSections{
-    after element req::Section inserted in req::RequirementsSpecification[sections]
-    call propagateNewElement(newValue)
-}
+// ---- AR8 / AR9: changed allowed values of a requirement ---------------------------------------------------
 
-reaction NewElementInSectionSections{
-    after element req::Section inserted in req::Section[sections]
-    call propagateNewElement(newValue)
-}
-
-reaction NewElementInSectionRequirements{
-    after element req::Requirement inserted in req::Section[requirements]
-    call propagateNewElement(newValue)
-}
-
-reaction SectionRemoved{
-    after element req::Section deleted
-    call propagateRemovedElement(affectedEObject)
-}
-
-reaction RequirementRemoved{
-    after element req::Requirement deleted
-    call propagateRemovedElement(affectedEObject)
-}
-
-reaction StructureAddedInRequirementsSpecificationSections{
-    after element req::Section inserted in req::RequirementsSpecification[sections]
-    call propagateStructureChange(affectedEObject, newValue, "added")
-}
-
-reaction StructureRemovedFromRequirementsSpecificationSections{
-    after element req::Section removed from req::RequirementsSpecification[sections]
-    call propagateStructureChange(affectedEObject, oldValue, "removed")
-}
-
-reaction StructureAddedInSectionSections{
-    after element req::Section inserted in req::Section[sections]
-    call propagateStructureChange(affectedEObject, newValue, "added")
-}
-
-reaction StructureRemovedFromSectionSections{
-    after element req::Section removed from req::Section[sections]
-    call propagateStructureChange(affectedEObject, oldValue, "removed")
-}
-
-reaction StructureAddedInSectionRequirements{
-    after element req::Requirement inserted in req::Section[requirements]
-    call propagateStructureChange(affectedEObject, newValue, "added")
-}
-
-reaction StructureRemovedFromSectionRequirements{
-    after element req::Requirement removed from req::Section[requirements]
-    call propagateStructureChange(affectedEObject, oldValue, "removed")
-}
-
-reaction RequirementTextChanged{
-    after attribute replaced at req::Requirement[text]
-    call propagateValueChange(affectedEObject, "text", String.valueOf(oldValue), String.valueOf(newValue))
-}
-
-reaction RequirementAllowedValuesChangedInserted{
+reaction AllowedValueAdded {
     after attribute inserted in req::Requirement[allowedValues]
-    call propagateValueChange(affectedEObject, "allowedValues", null, String.valueOf(newValue))
+    call allowedValuesChanged(affectedEObject, newValue + " added")
 }
 
-reaction RequirementAllowedValuesChangedRemoved{
+reaction AllowedValueRemoved {
     after attribute removed from req::Requirement[allowedValues]
-    call propagateValueChange(affectedEObject, "allowedValues", String.valueOf(oldValue), null)
+    call allowedValuesChanged(affectedEObject, oldValue + " removed")
 }
 
-
-routine propagateNewElement(EObject changedElement) {
-    match{
-        val ownOverlaps = retrieve many EObject corresponding to changedElement tagged "overlap"
-        val parentOverlaps = retrieve many EObject corresponding to changedElement.eContainer() tagged "overlap"
+routine allowedValuesChanged(req::Requirement requirement, plain String as what) {
+    match {
+        val traced = retrieve many bom::Item corresponding to requirement tagged "requirement"
+        check !requirement.allowedValues.empty
     }
-    update{
-        if (!ownOverlaps.isEmpty()) {
-            return // counterpart already exists (e.g. the element itself was created as a counterpart)
-        }
-        val counterparts = KARaceIngUtil.alive(EMFUtil.filterByMetamodel(parentOverlaps, BomPackage.eINSTANCE))
-        for (overlapping : counterparts) {
-            val choice = userInteractor.singleSelectionDialogBuilder.message("[Overlap] " + KARaceIngUtil.nameOf(changedElement) + " was added to " + KARaceIngUtil.nameOf(changedElement.eContainer()) + " (" + KARaceIngUtil.domainOf(changedElement) + "), which overlaps with " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + "). Create a counterpart, link an existing element, or ignore?").
-                            choices(Arrays.asList("Create counterpart", "Link existing element", "Ignore")).windowModality(WindowModality.MODAL).startInteraction
-            if (choice == 0) {
-                val container = KARaceIngUtil.counterpartContainer(overlapping)
-                val classes = KARaceIngUtil.creatableClasses(container)
-                if (!classes.isEmpty()) {
-                    // a selection dialog needs at least two choices; with one possible kind it is used directly
-                    val index = if (classes.size() == 1) 0 else userInteractor.singleSelectionDialogBuilder.message("[Overlap] Which kind of element should the counterpart of " + KARaceIngUtil.nameOf(changedElement) + " below " + KARaceIngUtil.nameOf(container) + " (" + KARaceIngUtil.domainOf(container) + ") be?").
-                                    choices(KARaceIngUtil.classNames(classes)).windowModality(WindowModality.MODAL).startInteraction
-                    if (index >= 0 && index < classes.size()) {
-                        val counterpart = KARaceIngUtil.createChild(container, classes.get(index), KARaceIngUtil.nameOf(changedElement))
-                        System.out.println("Created counterpart " + KARaceIngUtil.nameOf(counterpart) + " in " + KARaceIngUtil.domainOf(counterpart))
-                        addCorrespondenceBetween(changedElement, counterpart, "overlap")
-                        for (message : KARaceIngOverlapRules.counterpartCreated(changedElement, counterpart, overlapping)) {
-                            userInteractor.notificationDialogBuilder.message(message).title(KARaceIngOverlapRules.TITLE).windowModality(WindowModality.MODELESS).startInteraction
-                        }
-                    }
-                }
-            } else if (choice == 1) {
-                val candidates = KARaceIngUtil.namedContents(overlapping)
-                // a selection dialog needs at least two choices; a single candidate is linked directly
-                val index = if (candidates.size() <= 1) candidates.size() - 1 else userInteractor.singleSelectionDialogBuilder.message("[Overlap] Which element of " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + ") corresponds to " + KARaceIngUtil.nameOf(changedElement) + "?").
-                                choices(KARaceIngUtil.nameList(candidates)).windowModality(WindowModality.MODAL).startInteraction
-                if (index >= 0 && index < candidates.size()) {
-                    addCorrespondenceBetween(changedElement, candidates.get(index), "overlap")
-                }
-            }
+    update {
+        val allowed = requirement.allowedValues
+        val violating = traced.filter[isAlive].filter[item |
+            val material = item.parameterValues.filter(StringParameterValue).findFirst[definition?.name == "material"]?.value
+            material !== null && material != "-" && !allowed.contains(material)
+        ].toList
+        if (!violating.empty) {
+            inform("Procurement Manager", "Requirement " + requirement.name + " '" + requirement.text + "' now allows {" + allowed.join(", ")
+                + "} (" + what + "). No longer compliant: " + violating.map["BOM item " + id + " ("
+                + parameterValues.filter(StringParameterValue).findFirst[definition?.name == "material"].value + ")"].join(", ")
+                + ". Update the procurement specification and order a compliant part. Contact: Project Manager (prj.requirements).")
         }
     }
 }
 
+// ---- changed requirement text: the owners of the traced artefacts are notified -------------------------
 
-routine propagateRemovedElement(EObject changedElement) {
-    match{
-        val overlaps = retrieve many EObject corresponding to changedElement tagged "overlap"
-        val traces = retrieve many EObject corresponding to changedElement tagged "requirement"
+reaction RequirementTextChanged {
+    after attribute replaced at req::Requirement[text]
+    with oldValue !== null
+    call requirementTextChanged(affectedEObject, oldValue, newValue)
+}
+
+routine requirementTextChanged(req::Requirement requirement, plain String as oldText, plain String as newText) {
+    match {
+        val traced = retrieve many bom::Item corresponding to requirement tagged "requirement"
     }
-    update{
-        val tracedHere = EMFUtil.filterByMetamodel(traces, BomPackage.eINSTANCE)
-        for (requirement : tracedHere) {
-            recordTracesOfRequirement(requirement)
-        }
-        for (message : KARaceIngOverlapRules.removedTracedArtefact(changedElement, tracedHere)) {
-            userInteractor.notificationDialogBuilder.message(message).title(KARaceIngOverlapRules.TITLE).windowModality(WindowModality.MODELESS).startInteraction
-        }
-        for (trace : tracedHere) {
-            removeCorrespondenceBetween(changedElement, trace, "requirement")
-        }
-        for (overlapping : EMFUtil.filterByMetamodel(overlaps, BomPackage.eINSTANCE)) {
-            removeCorrespondenceBetween(changedElement, overlapping, "overlap")
-            if (KARaceIngUtil.isAlive(overlapping)) {
-                val choice = userInteractor.singleSelectionDialogBuilder.message("[Overlap] " + KARaceIngUtil.nameOf(changedElement) + " was removed. It overlaps with " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + "). Delete the counterpart or keep it?").
-                                choices(Arrays.asList("Delete counterpart", "Keep counterpart")).windowModality(WindowModality.MODAL).startInteraction
-                if (choice == 0) {
-                    System.out.println("Deleting counterpart " + KARaceIngUtil.nameOf(overlapping))
-                    KARaceIngOverlapRules.counterpartRemoved(overlapping)
-                    removeObject(overlapping)
-                }
-            }
+    update {
+        val byRole = traced.filter[isAlive].groupBy[role]
+        for (role : byRole.keySet) {
+            val artefacts = byRole.get(role).map[displayName].toList
+            inform(role, "Requirement " + requirement.name + " changed: '" + oldText + "' -> '" + newText + "'. It traces to your artefacts "
+                + artefacts.take(6).join(", ") + (if (artefacts.size > 6) " and " + (artefacts.size - 6) + " more" else "")
+                + ". Vitruvius cannot infer the semantic consequences: review them. Contact: Project Manager (prj.requirements).")
         }
     }
 }
 
 
-// ---- attribute and structure level (KARaceIngOverlapRules) ----------------------------------------------
+// ---- removed requirements: their trace links are removed --------------------------------------------------
 
-routine recordTracesOfRequirement(EObject requirement) {
-    match{
-        val traced = retrieve many EObject corresponding to requirement tagged "requirement"
-    }
-    update{
-        KARaceIngOverlapRules.recordTraces(requirement, traced)
-    }
+reaction RequirementDeleted {
+    after element req::Requirement deleted
+    call removeTraces(affectedEObject)
 }
 
-
-routine propagateStructureChange(EObject container, EObject child, String how) {
-    update{
-        KARaceIngOverlapRules.rememberContainer(child, container, how)
-        if (how == "added") {
-            propagateValueChange(container, "children", null, KARaceIngUtil.nameOf(child))
-        } else {
-            propagateValueChange(container, "children", KARaceIngUtil.nameOf(child), null)
+routine removeTraces(req::Requirement requirement) {
+    match {
+        val traced = retrieve many bom::Item corresponding to requirement tagged "requirement"
+    }
+    update {
+        for (artefact : traced) {
+            removeCorrespondenceBetween(requirement, artefact, "requirement")
         }
     }
 }
 
+// ---- notification -----------------------------------------------------------------------------------------
 
-routine propagateValueChange(EObject changed, String feature, String oldValue, String newValue) {
-    update{
-        propagateValueChangeFrom(changed, changed, feature, oldValue, newValue)
-    }
-}
-
-
-// The anchor is the changed element or the nearest container with overlaps (or requirement traces) in the
-// bom model.
-routine propagateValueChangeFrom(EObject changed, EObject anchor, String feature, String oldValue, String newValue) {
-    match{
-        val overlaps = retrieve many EObject corresponding to anchor tagged "overlap"
-        val traces = retrieve many EObject corresponding to anchor tagged "requirement"
-    }
-    update{
-        val counterparts = KARaceIngUtil.alive(EMFUtil.filterByMetamodel(overlaps, BomPackage.eINSTANCE))
-        counterparts.addAll(KARaceIngUtil.alive(EMFUtil.filterByMetamodel(traces, BomPackage.eINSTANCE)))
-        if (counterparts.isEmpty()) {
-            if (anchor.eContainer() !== null) {
-                propagateValueChangeFrom(changed, anchor.eContainer(), feature, oldValue, newValue)
-            }
-            return
-        }
-        for (message : KARaceIngOverlapRules.propagate(changed, anchor, feature, oldValue, newValue, counterparts, overlaps, traces)) {
-            userInteractor.notificationDialogBuilder.message(message).title(KARaceIngOverlapRules.TITLE).windowModality(WindowModality.MODELESS).startInteraction
-        }
+routine inform(plain String as role, plain String as text) {
+    update {
+        userInteractor.notificationDialogBuilder.message("[Notify → " + role + "] " + text).title("KA-RaceIng consistency")
+            .windowModality(WindowModality.MODELESS).startInteraction
     }
 }

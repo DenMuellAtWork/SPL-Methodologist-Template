@@ -91,17 +91,21 @@ public class Scenario4Test extends KARaceIngTestBase {
 
     /**
      * 4.2-A Backfire protection removed (THERMO / DES). thermo.BackfireProtection is removed and its
-     * realisation (with the backfire pressure-relief analysis) deleted. The overlap CPR asks DES about the
-     * relief valve and flame arrestor in the intake system, which are deleted as well.
+     * realisation (with the backfire pressure-relief analysis) deleted. The overlap CPR notifies the Design
+     * Engineer about the overlapping relief valve and flame arrestor in the intake system (no 1:1 counterpart:
+     * kept), who then removes them.
      */
     @Test
     @DisplayName("4.2-A Backfire protection removed (THERMO / DES)")
     public void scenario42A() {
         answerAlways("Delete artefact", "[FCPR] The feature BackfireProtection was removed");
-        answer("Delete counterpart", "[Overlap] BackfireReliefAnalysis was removed", "ReliefValveAndFlameArrestor (DES)");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> removeFeature(model, "BackfireProtection"));
+        assertNotified("Design Engineer", "BackfireReliefAnalysis", "was removed", "ReliefValveAndFlameArrestor");
+        assertTrue(existsIn(CADDocument.class, "DES", "ReliefValveAndFlameArrestor"), "kept until the Design Engineer decides");
+        // the Design Engineer removes the relief valve and flame arrestor
+        change(List.of(CADDocument.class), view -> EcoreUtil.remove(get(root(view, CADDocument.class, "DES"), "ReliefValveAndFlameArrestor")));
 
         assertFalse(existsIn(ThermalAnalysisModel.class, null, "BackfireProtection"));
         assertFalse(existsIn(ThermalAnalysisModel.class, null, "BackfireReliefAnalysis"));
@@ -111,18 +115,20 @@ public class Scenario4Test extends KARaceIngTestBase {
 
     /**
      * 4.2-B Mechanically attached bracing removed (CRASH / DES). crash.MechanicallyAttachedBracing is removed and
-     * the lug and sleeve joints are deleted. The critical bolts of these joints in the DES fastener list and
-     * the BOM items are removed via the overlap CPRs.
+     * the lug and sleeve joints are deleted; their BOM items are deleted with them (1:1). The overlap CPR
+     * notifies the Design Engineer about the critical bolts of these joints in the DES fastener list, who removes
+     * them (their BOM item follows).
      */
     @Test
     @DisplayName("4.2-B Mechanically attached bracing removed (CRASH / DES)")
     public void scenario42B() {
         answerAlways("Delete artefact", "[FCPR] The feature MechanicallyAttachedBracing was removed");
-        answerAlways("Delete counterpart", "[Overlap]", "was removed", "(KA-RaceIng BOM)");
-        answer("Delete counterpart", "[Overlap] MechanicallyAttachedBracing was removed", "CriticalBracingBolts (DES)");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> removeFeature(model, "MechanicallyAttachedBracing"));
+        assertNotified("Design Engineer", "MechanicallyAttachedBracing", "CriticalBracingBolts");
+        // the Design Engineer removes the critical bolts of the removed joints
+        change(List.of(CADDocument.class), view -> EcoreUtil.remove(get(root(view, CADDocument.class, "DES"), "CriticalBracingBolts")));
 
         assertFalse(existsIn(CADDocument.class, "CRASH", "LugJoints"));
         assertFalse(existsIn(CADDocument.class, "DES", "CriticalBracingBolts"), "critical bolts removed from the fasteners");
@@ -133,19 +139,21 @@ public class Scenario4Test extends KARaceIngTestBase {
 
     /**
      * 4.3-A Engine conversion to hydrogen (THERMO / DES). thermo.EngineConversionToHydrogen is removed and the
-     * conversion analysis deleted; DES removes the conversion parts (adapted cylinder head, injector
-     * adapters) from the engine CAD, their BOM items are removed; the CV1-chassis adapter is kept.
+     * conversion analysis deleted; the overlap CPR notifies the Design Engineer, who removes the conversion
+     * parts (adapted cylinder head, injector adapters) from the engine CAD; their BOM items are deleted with them
+     * (1:1); the CV1-chassis adapter is kept.
      * des.CombustionEngine keeps its realisation.
      */
     @Test
     @DisplayName("4.3-A Engine conversion to hydrogen (THERMO / DES)")
     public void scenario43A() {
         answerAlways("Delete artefact", "[FCPR] The feature EngineConversionToHydrogen was removed");
-        answer("Delete counterpart", "[Overlap] EngineConversionAnalysis was removed", "HydrogenConversionParts (DES)");
-        answerAlways("Delete counterpart", "[Overlap]", "was removed", "(KA-RaceIng BOM)");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> removeFeature(model, "EngineConversionToHydrogen"));
+        assertNotified("Design Engineer", "EngineConversionAnalysis", "was removed", "HydrogenConversionParts");
+        // the Design Engineer removes the conversion parts
+        change(List.of(CADDocument.class), view -> EcoreUtil.remove(get(root(view, CADDocument.class, "DES"), "HydrogenConversionParts")));
 
         assertFalse(existsIn(CADDocument.class, "DES", "HydrogenConversionParts"));
         assertFalse(existsIn(BOM.class, null, "DES-AdaptedCylinderHead"));
@@ -189,7 +197,6 @@ public class Scenario4Test extends KARaceIngTestBase {
     public void scenario44B() {
         answerAlways("Delete artefact", "[FCPR] The feature FS2019 was removed");
         answerAlways("Delete artefact", "[FCPR] The feature", "was removed", "in the CRASH model");
-        answerAlways("Delete counterpart", "[Overlap]", "was removed", "(KA-RaceIng BOM)");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> removeFeature(model, "FS2019"));

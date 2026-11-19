@@ -3,6 +3,7 @@ package tools.vitruv.methodologisttemplate.vsum.karaceing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -37,8 +38,8 @@ import tools.vitruv.methodologisttemplate.model.bom.BOM;
  *
  * <p>Each test performs the evolution steps up to the point where the inconsistency would arise and
  * checks that the consistency preservation rules resolve it: the Feature CPRs create or map the
- * realisation of the new feature in the role's model, the overlap CPRs propagate to overlapping
- * artefacts of other roles, the reverse Feature CPRs represent new artefacts in the problem space, and
+ * realisation of the new feature in the role's model, the overlap CPRs create the 1:1 counterparts (BOM
+ * items, Simulink blocks) without asking and notify the owners of other overlapping artefacts, the reverse Feature CPRs represent new artefacts in the problem space, and
  * the ConfigCPRs add the feature to all configurations (not selected). Whether a configuration is still
  * a valid product is not checked here (VitruvOCL).
  */
@@ -89,8 +90,6 @@ public class Scenario1Test extends KARaceIngTestBase {
     @DisplayName("1.1-B Tank lifting device in DES")
     public void scenario11B() {
         answerNewElementForFeature("TankLiftingDevice", "Assembly");
-        answer("Create counterpart", "[Overlap] TankLiftingDevice was added to HydrogenTank (DES)", "(KA-RaceIng BOM)");
-        answer("Item", "[Overlap] Which kind of element should the counterpart of TankLiftingDevice");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> addFeatures(model, "HydrogenTank", "Mandatory", "TankLiftingDevice"));
@@ -98,12 +97,13 @@ public class Scenario1Test extends KARaceIngTestBase {
         read(List.of(CADDocument.class, BOM.class), view -> {
             Assembly tank = get(root(view, CADDocument.class, "DES"), "HydrogenTank");
             assertTrue(childNames(tank).contains("TankLiftingDevice"), "lifting device in the tank assembly");
-            // the new item follows the id convention of the overlapping item (<ROLE>-<part>), rule AR13
+            // the tank is ordered, so the new part gets its own item (1:1, no dialog), id <ROLE>-<part> (AR13)
             assertNotNull(find(root(view, BOM.class), "DES-TankLiftingDevice"), "BOM item for the lifting device");
             return null;
         });
         assertEquals(List.of("TankLiftingDevice"), artefactsOf("TankLiftingDevice", "des.cad"));
         assertTrue(correspondingNames("des.cad", "TankLiftingDevice", "overlap", "karaceing.bom").contains("DES-TankLiftingDevice"));
+        assertNotified("Procurement Manager", "New BOM item DES-TankLiftingDevice");
         assertAddedUnselected("CV2", "TankLiftingDevice");
     }
 
@@ -128,43 +128,51 @@ public class Scenario1Test extends KARaceIngTestBase {
     /**
      * 1.2-A Hydrogen grounding in ELEC overlaps the tank CAD in DES. The Variability Engineer ELEC adds
      * elec.HydrogenGrounding (ANF-1013, 1015) below elec.SDCHydrogen; the Electrical Engineer realises it as a
-     * grounding circuit. Since the shutdown circuit overlaps the H2 tank of DES, the overlap CPR asks for a
-     * counterpart: the tank assembly gets the grounding lug (ANF-1014).
+     * grounding circuit. Since the shutdown circuit overlaps the H2 tank of DES, the overlap CPR notifies the
+     * Design Engineer (no 1:1 counterpart: the geometry cannot be derived), who adds the grounding lug to the tank
+     * assembly (ANF-1014); the lug is ordered like the tank (BOM item, 1:1).
      */
     @Test
     @DisplayName("1.2-A Hydrogen grounding in ELEC overlaps the tank CAD in DES")
     public void scenario12A() {
         answerNewElementForFeature("HydrogenGrounding", "Circuit");
-        answer("Create counterpart", "[Overlap] HydrogenGrounding was added to SDCHydrogen (ELEC)", "HydrogenTank (DES)");
-        answer("Assembly", "[Overlap] Which kind of element should the counterpart of HydrogenGrounding below HydrogenTank");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> addFeatures(model, "SDCHydrogen", "Optional", "HydrogenGrounding"));
 
         assertEquals(List.of("HydrogenGrounding"), artefactsOf("HydrogenGrounding", "elec.electrical"));
+        assertNotified("Design Engineer", "HydrogenGrounding", "was added to SDCHydrogen", "HydrogenTank");
         read(List.of(CADDocument.class), view -> {
             Assembly tank = get(root(view, CADDocument.class, "DES"), "HydrogenTank");
-            assertTrue(childNames(tank).contains("HydrogenGrounding"), "grounding lug at the tank");
+            assertFalse(childNames(tank).contains("HydrogenGroundingLug"), "no CAD element is created automatically");
             return null;
         });
-        assertTrue(correspondingNames("elec.electrical", "HydrogenGrounding", "overlap", "des.cad").contains("HydrogenGrounding"));
+        // the Design Engineer adds the grounding lug to the tank
+        change(List.of(CADDocument.class), view -> {
+            Assembly tank = get(root(view, CADDocument.class, "DES"), "HydrogenTank");
+            Box lug = CadFactory.eINSTANCE.createBox();
+            lug.setName("HydrogenGroundingLug");
+            tank.getChildren().add(lug);
+        });
+        read(List.of(CADDocument.class, BOM.class), view -> {
+            assertTrue(childNames(get(root(view, CADDocument.class, "DES"), "HydrogenTank")).contains("HydrogenGroundingLug"), "grounding lug at the tank");
+            assertNotNull(find(root(view, BOM.class), "DES-HydrogenGroundingLug"), "the lug is ordered");
+            return null;
+        });
         assertAddedUnselected("CV2", "HydrogenGrounding");
     }
 
     /**
      * 1.2-B Debris shield in DES overlaps the monocoque CAD in CRASH. The Variability Engineer DES adds
      * des.H2DebrisShield (ANF-939 to 942); the Design Engineer models the shield with four mounting points.
-     * The H2 storage system of DES overlaps the primary structure of CRASH: the overlap CPRs create the
-     * shield interface and the four inserts in the CRASH CAD model.
+     * The H2 storage system of DES overlaps the primary structure of CRASH (shared space, K9): the Crash
+     * Structure Engineer is notified about the shield and its mounting points; parts are not mirrored, CRASH
+     * models its own inserts. The shield and the mounting points are ordered (BOM items, 1:1).
      */
     @Test
     @DisplayName("1.2-B Debris shield in DES overlaps the monocoque CAD in CRASH")
     public void scenario12B() {
         answerNewElementForFeature("H2DebrisShield", "Assembly");
-        answer("Create counterpart", "[Overlap] H2DebrisShield was added to HydrogenStorageSystem (DES)", "PrimaryStructure (CRASH)");
-        answer("Assembly", "[Overlap] Which kind of element should the counterpart of H2DebrisShield below PrimaryStructure");
-        answerAlways("Create counterpart", "[Overlap] MountingPoint", "was added to H2DebrisShield (DES)", "H2DebrisShield (CRASH)");
-        answerAlways("Box", "[Overlap] Which kind of element should the counterpart of MountingPoint");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> addFeatures(model, "HydrogenStorageSystem", "Optional", "H2DebrisShield"));
@@ -177,33 +185,34 @@ public class Scenario1Test extends KARaceIngTestBase {
             }
         });
 
-        read(List.of(CADDocument.class), view -> {
+        assertNotified("Crash Structure Engineer", "HydrogenStorageSystem", "H2DebrisShield added", "PrimaryStructure");
+        assertNotified("Crash Structure Engineer", "HydrogenStorageSystem", "MountingPoint3 added", "PrimaryStructure");
+        read(List.of(CADDocument.class, BOM.class), view -> {
             Assembly primaryStructure = get(root(view, CADDocument.class, "CRASH"), "PrimaryStructure");
-            Assembly inserts = get(primaryStructure, "H2DebrisShield");
-            assertEquals(List.of("MountingPoint1", "MountingPoint2", "MountingPoint3", "MountingPoint4"), childNames(inserts));
+            assertNull(find(primaryStructure, "H2DebrisShield"), "parts are not mirrored into the CRASH model");
+            assertNotNull(find(root(view, BOM.class), "DES-MountingPoint3"), "the mounting points are ordered");
             return null;
         });
-        assertTrue(correspondingNames("des.cad", "MountingPoint3", "overlap", "crash.cad").contains("MountingPoint3"));
     }
 
     /**
      * 1.2-C Shared cell temperature sensors in ELEC overlap the cell model in SIM. The Variability Engineer
      * ELEC adds the design option elec.SharedTemperatureSensors (ANF-883) below the cell temperature
-     * monitoring of the BMS. The overlap CPR updates the signal assumptions of the derating in the SIM model.
+     * monitoring of the BMS. The new circuit has no 1:1 counterpart in SIM (the derating does not mirror the
+     * monitoring circuits): the Simulation Engineer is notified to update the signal assumptions of the derating.
      */
     @Test
     @DisplayName("1.2-C Shared cell temperature sensors in ELEC overlap the cell model in SIM")
     public void scenario12C() {
         answerNewElementForFeature("SharedTemperatureSensors", "Circuit");
-        answer("Create counterpart", "[Overlap] SharedTemperatureSensors was added to CellTemperatureMonitoring (ELEC)", "CellTemperatureDerating (SIM)");
-        answer("Block", "[Overlap] Which kind of element should the counterpart of SharedTemperatureSensors");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> addFeatures(model, "CellTemperatureMonitoring", "Optional", "SharedTemperatureSensors"));
 
+        assertNotified("Simulation Engineer", "SharedTemperatureSensors", "CellTemperatureMonitoring", "CellTemperatureDerating");
         read(List.of(SimulinkModel.class), view -> {
             var derating = get(root(view, SimulinkModel.class), "CellTemperatureDerating");
-            assertTrue(childNames(derating).contains("SharedTemperatureSensors"), "SIM signal assumption updated");
+            assertFalse(childNames(derating).contains("SharedTemperatureSensors"), "no block is created for a circuit");
             return null;
         });
         assertAddedUnselected("EV3", "SharedTemperatureSensors");
@@ -253,8 +262,8 @@ public class Scenario1Test extends KARaceIngTestBase {
     /**
      * 1.3-B Structural side pod in CRASH and tank integration in DES. CRASH adds crash.StructuralSidePod
      * (ANF-932 to 934); DES moves the H2 tank into the side pod (ZIE-030). The reverse Feature CPR maps the
-     * new side-pod tank assembly to the existing design option des.SidePodMounting, and the overlap CPR
-     * links it to the new side pod of CRASH.
+     * new side-pod tank assembly to the existing design option des.SidePodMounting; the overlap CPR notifies
+     * the Crash Structure Engineer, whose primary structure overlaps the H2 storage system.
      */
     @Test
     @DisplayName("1.3-B Structural side pod in CRASH and tank integration in DES")
@@ -262,8 +271,6 @@ public class Scenario1Test extends KARaceIngTestBase {
         answerNewElementForFeature("StructuralSidePod", "Assembly");
         answer("Existing feature", "[FCPR] The new Assembly SidePodTankAssembly in the DES model has no feature");
         answer("SidePodMounting", "[FCPR] To which existing feature should SidePodTankAssembly");
-        answer("Link existing element", "[Overlap] SidePodTankAssembly was added to HydrogenStorageSystem (DES)", "PrimaryStructure (CRASH)");
-        answer("StructuralSidePod", "[Overlap] Which element of PrimaryStructure (CRASH) corresponds to SidePodTankAssembly");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> addFeatures(model, "PrimaryStructure", "Optional", "StructuralSidePod"));
@@ -275,30 +282,25 @@ public class Scenario1Test extends KARaceIngTestBase {
         });
 
         assertEquals(List.of("SidePodMounting"), featuresOf("des.cad", "SidePodTankAssembly"));
-        assertTrue(correspondingNames("des.cad", "SidePodTankAssembly", "overlap", "crash.cad").contains("StructuralSidePod"));
+        assertNotified("Crash Structure Engineer", "SidePodTankAssembly added", "PrimaryStructure");
         assertEquals(List.of("StructuralSidePod"), artefactsOf("StructuralSidePod", "crash.cad"));
     }
 
     /**
      * 1.3-C Dedicated vent lines in THERMO and their routing in DES. THERMO adds thermo.H2VentLines
-     * (ANF-1010, 1011); the overlap CPR asks DES for the routing through the H2 storage compartment, and
-     * the reverse Feature CPR maps the routing to des.HydrogenStorageSystem.
+     * (ANF-1010, 1011); the overlap CPR notifies the Design Engineer, whose H2 storage system overlaps the
+     * ventilation, to route the vent lines through the H2 storage compartment.
      */
     @Test
     @DisplayName("1.3-C Dedicated vent lines in THERMO and their routing in DES")
     public void scenario13C() {
         answerNewElementForFeature("H2VentLines", "ThermalSystem");
-        answer("Create counterpart", "[Overlap] H2VentLines was added to HydrogenVentilation (THERMO)", "HydrogenStorageSystem (DES)");
-        answer("Assembly", "[Overlap] Which kind of element should the counterpart of H2VentLines");
-        answer("Existing feature", "[FCPR] The new Assembly H2VentLines in the DES model has no feature");
-        answer("HydrogenStorageSystem", "[FCPR] To which existing feature should H2VentLines");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> addFeatures(model, "HydrogenVentilation", "Optional", "H2VentLines"));
 
         assertEquals(List.of("H2VentLines"), artefactsOf("H2VentLines", "thermo.thermal"));
-        assertTrue(correspondingNames("thermo.thermal", "H2VentLines", "overlap", "des.cad").contains("H2VentLines"));
-        assertEquals(List.of("HydrogenStorageSystem"), featuresOf("des.cad", "H2VentLines"));
+        assertNotified("Design Engineer", "H2VentLines", "was added to HydrogenVentilation", "HydrogenStorageSystem");
         read(List.of(ThermalAnalysisModel.class), view -> {
             assertNotNull(find(root(view, ThermalAnalysisModel.class), "H2VentLines"));
             return null;
@@ -307,9 +309,10 @@ public class Scenario1Test extends KARaceIngTestBase {
 
     /**
      * 1.4-A Two-tank system in DES and tank-valve relay in ELEC. DES adds the alternative group
-     * SingleTank | TwoTanks below des.HydrogenTank; ELEC adds elec.SecondTankValveRelay below SDCHydrogen
-     * and links the relay to the two-tank layout (the constraint {@code elec.SecondTankValveRelay <=> des.TwoTanks}
-     * is not part of the UVL model). The configuration of CV2 contains the new features (not selected).
+     * SingleTank | TwoTanks below des.HydrogenTank; ELEC adds elec.SecondTankValveRelay below SDCHydrogen,
+     * whose shutdown circuit overlaps the tank: the Design Engineer is notified about the relay (the constraint
+     * {@code elec.SecondTankValveRelay <=> des.TwoTanks} is a cross-tree constraint, not an overlap). The
+     * configuration of CV2 contains the new features (not selected).
      */
     @Test
     @DisplayName("1.4-A Two-tank system in DES and tank-valve relay in ELEC")
@@ -317,14 +320,12 @@ public class Scenario1Test extends KARaceIngTestBase {
         answerNewElementForFeature("SingleTank", "Assembly");
         answerNewElementForFeature("TwoTanks", "Assembly");
         answerNewElementForFeature("SecondTankValveRelay", "Device");
-        answer("Link existing element", "[Overlap] SecondTankValveRelay was added to SDCHydrogen (ELEC)", "HydrogenTank (DES)");
-        answer("TwoTanks", "[Overlap] Which element of HydrogenTank (DES) corresponds to SecondTankValveRelay");
         answerRemainingDialogsWithDefaults();
 
         changeFeatureModel(model -> addFeatures(model, "HydrogenTank", "Alternative", "SingleTank", "TwoTanks"));
         changeFeatureModel(model -> addFeatures(model, "SDCHydrogen", "Optional", "SecondTankValveRelay"));
 
-        assertTrue(correspondingNames("elec.electrical", "SecondTankValveRelay", "overlap", "des.cad").contains("TwoTanks"));
+        assertNotified("Design Engineer", "SecondTankValveRelay", "was added to SDCHydrogen", "HydrogenTank");
         assertAddedUnselected("CV2", "SingleTank");
         assertAddedUnselected("CV2", "TwoTanks");
         assertAddedUnselected("CV2", "SecondTankValveRelay");

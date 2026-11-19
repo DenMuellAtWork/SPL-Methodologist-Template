@@ -235,9 +235,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
     @DisplayName("R2 Design change in the brake caliper (KA-RaceIng-2)")
     public void reportScenario2TwoPieceCaliper() {
         answerRequirementMapping("ANF-R02", "HydraulicBrakes");
-        answerAlways("Create counterpart", "[Overlap] FrontCaliper", "was added to FrontBrakeCaliper (DES)", "(KA-RaceIng BOM)");
-        answerAlways("Item", "[Overlap] Which kind of element should the counterpart of FrontCaliper");
-        answerAlways("Delete counterpart", "[Overlap] FrontCaliperBody was removed", "(KA-RaceIng BOM)");
         answerRemainingDialogsWithDefaults();
 
         addRequirement("ANF-R02", "The brake calipers must be two-piece instead of monobloc (cost, maintainability)");
@@ -409,17 +406,14 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * integrated unit with the signal interfaces of both (it realises the brake over-travel switch, so the BOTS
      * requirements trace to it) and then removes the two separate devices (step 2). Vitruvius
      * detects the changed structure and propagates it to the Simulink model: a block for the integrated unit with
-     * its signal parameters is created, the blocks of the separate components are deleted (steps 3-4); the
-     * Simulation Engineer is informed to adapt the control logic (step 5).
+     * its signal parameters is created, the blocks of the separate components are deleted (steps 3-4, 1:1, no
+     * dialog); the Simulation Engineer is informed to adapt the control logic (step 5). The BOM follows as well
+     * (step 1): the integrated unit gets an item, the items of the separate devices are deleted.
      */
     @Test
     @DisplayName("R6 Integration of ABS and brake over-travel switch (KA-RaceIng-6)")
     public void reportScenario6IntegratedAbsBots() {
         answerRequirementMapping("ANF-R06", "BrakeOverTravelSwitch");
-        answer("Create counterpart", "[Overlap] IntegratedBrakeControlUnit was added to BrakeSensors (ELEC)", "(SIM)");
-        answer("Block", "[Overlap] Which kind of element should the counterpart of IntegratedBrakeControlUnit");
-        answerAlways("Delete counterpart", "[Overlap] ABSControlUnit was removed", "(SIM)");
-        answerAlways("Delete counterpart", "[Overlap] BOTSSwitch was removed", "(SIM)");
         // the integrated unit realises the brake over-travel switch (as the BOTS device did before)
         answer("Existing feature", "[FCPR] The new Device IntegratedBrakeControlUnit");
         answer("BrakeOverTravelSwitch", "[FCPR] To which existing feature should IntegratedBrakeControlUnit");
@@ -457,7 +451,14 @@ public class ReportScenarioTest extends KARaceIngTestBase {
         assertEquals(List.of("BrakeOverTravelSwitch"), featuresOf("elec.electrical", "IntegratedBrakeControlUnit"));
         assertTrue(correspondingNames("prj.requirements", "ANF-221", "requirement", "elec.electrical").contains("IntegratedBrakeControlUnit"),
                 "the BOTS requirements trace to the integrated unit");
-        assertNotNotified("Electrical Engineer", "Removing ELEC/ShutdownCircuit/BOTSSwitch");
+        assertNotNotified("Electrical Engineer", "Removing ShutdownCircuit/BOTSSwitch");
+        // the integrated unit is ordered like the sensors of the circuit, the items of the removed devices are deleted (1:1)
+        readBom(bom -> {
+            assertNotNull(find(bom, "ELEC-IntegratedBrakeControlUnit"));
+            assertNull(find(bom, "ELEC-ABSControlUnit"));
+            assertNull(find(bom, "ELEC-BOTSSwitch"));
+            return null;
+        });
     }
 
     // ------------------------------------------------------------------ R7
@@ -504,8 +505,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
     public void reportScenario8IntermediateTyre() {
         answer("New feature", "[FCPR] The new Assembly IntermediateTyres");
         answer("Optional", "[FCPR] In which kind of group below Wheels should the new feature IntermediateTyres");
-        answer("Create counterpart", "[Overlap] IntermediateTyres was added to Wheels (KIN)", "TyreModel (SIM)");
-        answer("Block", "[Overlap] Which kind of element should the counterpart of IntermediateTyres");
         answerRemainingDialogsWithDefaults();
 
         change(List.of(CADDocument.class), view -> {
@@ -536,8 +535,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
     @DisplayName("R9 Addition of a brake over-travel monitoring sensor (KA-RaceIng-9)")
     public void reportScenario9BotsSensor() {
         answerRequirementMapping("ANF-R09", "BrakeOverTravelSwitch");
-        answer("Create counterpart", "[Overlap] BOTSTravelSensor was added to BrakeSensors (ELEC)", "(SIM)");
-        answer("Block", "[Overlap] Which kind of element should the counterpart of BOTSTravelSensor");
         answerRemainingDialogsWithDefaults();
 
         addRequirement("ANF-R09", "Brake pedal over-travel shall be detected and a warning shown to the driver");

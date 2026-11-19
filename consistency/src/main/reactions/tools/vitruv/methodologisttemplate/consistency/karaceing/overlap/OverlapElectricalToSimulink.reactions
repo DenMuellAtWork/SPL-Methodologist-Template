@@ -1,224 +1,214 @@
-import tools.vitruv.methodologisttemplate.consistency.EMFUtil;
-import tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngUtil;
-import tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngOverlapRules;
+import static extension tools.vitruv.methodologisttemplate.consistency.karaceing.OverlapUtil.*
 import tools.vitruv.change.interaction.UserInteractionOptions.WindowModality
-import java.util.Arrays
-import tools.vitruv.methodologisttemplate.model.simulink.SimuLinkPackage;
+import org.eclipse.emf.ecore.EObject
+import tools.vitruv.methodologisttemplate.model.electrical.Device
+import tools.vitruv.methodologisttemplate.model.electrical.ElectricalElement
+import tools.vitruv.methodologisttemplate.model.simulink.SubSystem
 
 import "http://vitruv.tools/methodologisttemplate/electrical" as elec
 import "http://www.example.org/simulink" as sim
+import "http://vitruv.tools/methodologisttemplate/requirements" as req
 
-// Consistency between semantically overlapping artefacts (electrical -> simulink), based on the correspondences
-// tagged "overlap" in the VSUM:
-// * a new element below an artefact that overlaps with simulink artefacts gets a counterpart there (created or
-//   linked), or the overlap is ignored;
-// * when an artefact with overlapping simulink artefacts is removed, the counterparts are deleted or kept;
-// * trace links (tag "requirement") of removed elements are removed; removing an element traced to requirements
-//   reports the violated requirements (rule AR10);
-// * attribute and structure changes of an artefact (or of an element below it) are propagated to the overlapping
-//   simulink artefacts by the rules in KARaceIngOverlapRules (AR1-AR13): derived values are updated, everything that
-//   cannot be resolved automatically is notified to the owner of the counterpart.
+// Overlap electrical design -> Simulink (kind K8: signals <-> control model).
+// * AR13: a new device in a circuit whose devices are mirrored by blocks of an overlapping Simulink subsystem gets its
+//   own block there (1:1, no dialog), with the parameters signal:<pin> of its pins and SampleTime.
+// * AR11: pins and signals of a device -> the parameters signal:<pin> of its blocks.
+// * A removed device: its blocks are deleted. A renamed device: the blocks follow.
+// * Other new or removed elements below overlapping artefacts: the Simulation Engineer is notified.
 
 reactions: overlapElectricalToSimulink
 in reaction to changes in elec
 execute actions in sim
 
 
-reaction NewElementInElectricalDesignElements{
-    after element elec::ElectricalElement inserted in elec::ElectricalDesign[elements]
-    call propagateNewElement(newValue)
-}
+// ---- structure ----------------------------------------------------------------------------------------------
 
-reaction NewElementInCircuitElements{
+reaction ElementAddedToCircuit {
     after element elec::ElectricalElement inserted in elec::Circuit[elements]
-    call propagateNewElement(newValue)
+    call elementAdded(affectedEObject, newValue)
 }
 
-reaction ElectricalElementRemoved{
+reaction ElementAddedToDesign {
+    after element elec::ElectricalElement inserted in elec::ElectricalDesign[elements]
+    call elementAdded(affectedEObject, newValue)
+}
+
+reaction ElementDeleted {
     after element elec::ElectricalElement deleted
-    call propagateRemovedElement(affectedEObject)
+    call elementRemoved(affectedEObject)
 }
 
-reaction StructureAddedInElectricalDesignElements{
-    after element elec::ElectricalElement inserted in elec::ElectricalDesign[elements]
-    call propagateStructureChange(affectedEObject, newValue, "added")
-}
-
-reaction StructureRemovedFromElectricalDesignElements{
-    after element elec::ElectricalElement removed from elec::ElectricalDesign[elements]
-    call propagateStructureChange(affectedEObject, oldValue, "removed")
-}
-
-reaction StructureAddedInCircuitElements{
-    after element elec::ElectricalElement inserted in elec::Circuit[elements]
-    call propagateStructureChange(affectedEObject, newValue, "added")
-}
-
-reaction StructureRemovedFromCircuitElements{
-    after element elec::ElectricalElement removed from elec::Circuit[elements]
-    call propagateStructureChange(affectedEObject, oldValue, "removed")
-}
-
-reaction StructureAddedInDevicePins{
-    after element elec::Pin inserted in elec::Device[pins]
-    call propagateStructureChange(affectedEObject, newValue, "added")
-}
-
-reaction StructureRemovedFromDevicePins{
-    after element elec::Pin removed from elec::Device[pins]
-    call propagateStructureChange(affectedEObject, oldValue, "removed")
-}
-
-reaction ElectricalElementNameChanged{
+reaction ElementRenamed {
     after attribute replaced at elec::ElectricalElement[name]
-    call propagateValueChange(affectedEObject, "name", String.valueOf(oldValue), String.valueOf(newValue))
+    call renameBlocksOf(affectedEObject, oldValue, newValue)
 }
 
-reaction ElectricalElementPartNumberChanged{
-    after attribute replaced at elec::ElectricalElement[partNumber]
-    call propagateValueChange(affectedEObject, "partNumber", String.valueOf(oldValue), String.valueOf(newValue))
+routine elementAdded(EObject container, elec::ElectricalElement artefact) {
+    match {
+        val counterparts = retrieve many sim::Block corresponding to container tagged "overlap"
+    }
+    update {
+        for (block : counterparts.filter[isAlive]) {
+            if (block instanceof SubSystem && artefact instanceof Device) {
+                for (sibling : container.eContents.filter(ElectricalElement).filter[it !== artefact]) {
+                    createBlockLikeSibling(artefact as Device, sibling, block as SubSystem)
+                }
+            }
+            notifyUnlessMirrored(container, artefact, block)
+        }
+    }
 }
 
-reaction DeviceMountingPositionChanged{
-    after attribute replaced at elec::Device[mountingPosition]
-    call propagateValueChange(affectedEObject, "mountingPosition", String.valueOf(oldValue), String.valueOf(newValue))
+// The subsystem mirrors the devices of the circuit if it contains the block of another device.
+routine createBlockLikeSibling(elec::Device device, elec::ElectricalElement sibling, sim::SubSystem subSystem) {
+    match {
+        require absence of sim::Block corresponding to device tagged "overlap" with subSystem.subBlocks.contains(it)
+        val mirrored = retrieve many sim::Block corresponding to sibling tagged "overlap" with subSystem.subBlocks.contains(it)
+        check !mirrored.empty
+    }
+    create {
+        val block = new sim::Block
+    }
+    update {
+        block.name = device.name
+        subSystem.subBlocks += block
+        addCorrespondenceBetween(device, block, "overlap")
+        for (pin : device.pins) {
+            addParameter(block, "signal:" + pin.name, pin.signal, "string")
+        }
+        addParameter(block, "SampleTime", "0.001", "double")
+        inform("Simulation Engineer", "New block " + subSystem.name + "/" + block.name + " for the device " + device.name + " (" + device.file
+            + "): " + (if (device.pins.empty) "no signals" else "signal interfaces " + device.pins.map["signal:" + name + " = " + signal].join(", "))
+            + ". Implement its control logic, connect the signals and rerun the affected simulations. Contact: Electrical Engineer ("
+            + device.file + ").")
+    }
 }
 
-reaction DeviceKindChanged{
-    after attribute replaced at elec::Device[kind]
-    call propagateValueChange(affectedEObject, "kind", String.valueOf(oldValue), String.valueOf(newValue))
+routine notifyUnlessMirrored(EObject container, elec::ElectricalElement artefact, sim::Block block) {
+    match {
+        require absence of sim::Block corresponding to artefact tagged "overlap"
+    }
+    update {
+        inform("Simulation Engineer", artefact.name + " (" + artefact.eClass.name + ") was added to " + container.displayName + " (" + artefact.file
+            + "), which overlaps with your " + block.name + ". Check whether the control model has to be adapted. Contact: Electrical"
+            + " Engineer (" + artefact.file + ").")
+    }
 }
 
-reaction PinSignalChanged{
+// A removed device: its blocks are deleted (1:1); for other elements the Simulation Engineer is notified.
+routine elementRemoved(elec::ElectricalElement artefact) {
+    match {
+        val blocks = retrieve many sim::Block corresponding to artefact tagged "overlap"
+    }
+    update {
+        for (block : blocks) {
+            removeCorrespondenceBetween(artefact, block, "overlap")
+            if (block.isAlive) {
+                if (artefact instanceof Device && !(block instanceof SubSystem)) {
+                    inform("Simulation Engineer", "The device " + artefact.name + " was removed from the electrical design; its block "
+                        + block.name + " was deleted. Adapt the control logic that used its signals and rerun the affected simulations.")
+                    removeObject(block)
+                } else {
+                    inform("Simulation Engineer", artefact.name + " (" + artefact.eClass.name + ") was removed from the electrical design. It"
+                        + " overlapped with your " + block.name + ": check whether it is still needed or has to be adapted.")
+                }
+            }
+        }
+    }
+}
+
+routine renameBlocksOf(elec::ElectricalElement artefact, plain String as oldName, plain String as newName) {
+    match {
+        val blocks = retrieve many sim::Block corresponding to artefact tagged "overlap"
+    }
+    update {
+        for (block : blocks.filter[name == oldName]) {
+            block.name = newName
+        }
+    }
+}
+
+
+// ---- AR11: pins and signals -> signal parameters ----------------------------------------------------------
+
+reaction PinAdded {
+    after element elec::Pin inserted in elec::Device[pins]
+    call syncSignals(affectedEObject)
+}
+
+reaction PinRemoved {
+    after element elec::Pin removed from elec::Device[pins]
+    call syncSignals(affectedEObject)
+}
+
+reaction PinSignalChanged {
     after attribute replaced at elec::Pin[signal]
-    call propagateValueChange(affectedEObject, "signal", String.valueOf(oldValue), String.valueOf(newValue))
+    with affectedEObject.eContainer instanceof Device
+    call syncSignals(affectedEObject.eContainer as Device)
 }
 
+reaction PinRenamed {
+    after attribute replaced at elec::Pin[name]
+    with affectedEObject.eContainer instanceof Device
+    call syncSignals(affectedEObject.eContainer as Device)
+}
 
-routine propagateNewElement(EObject changedElement) {
-    match{
-        val ownOverlaps = retrieve many EObject corresponding to changedElement tagged "overlap"
-        val parentOverlaps = retrieve many EObject corresponding to changedElement.eContainer() tagged "overlap"
+routine syncSignals(elec::Device device) {
+    match {
+        val blocks = retrieve many sim::Block corresponding to device tagged "overlap" with !(it instanceof SubSystem)
+        val origin = retrieve many req::Requirement corresponding to device tagged "requirement"
     }
-    update{
-        if (!ownOverlaps.isEmpty()) {
-            return // counterpart already exists (e.g. the element itself was created as a counterpart)
+    update {
+        val wanted = <String, String>newLinkedHashMap
+        for (pin : device.pins) {
+            wanted.put("signal:" + pin.name, pin.signal ?: "")
         }
-        val counterparts = KARaceIngUtil.alive(EMFUtil.filterByMetamodel(parentOverlaps, SimuLinkPackage.eINSTANCE))
-        for (overlapping : counterparts) {
-            val choice = userInteractor.singleSelectionDialogBuilder.message("[Overlap] " + KARaceIngUtil.nameOf(changedElement) + " was added to " + KARaceIngUtil.nameOf(changedElement.eContainer()) + " (" + KARaceIngUtil.domainOf(changedElement) + "), which overlaps with " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + "). Create a counterpart, link an existing element, or ignore?").
-                            choices(Arrays.asList("Create counterpart", "Link existing element", "Ignore")).windowModality(WindowModality.MODAL).startInteraction
-            if (choice == 0) {
-                val container = KARaceIngUtil.counterpartContainer(overlapping)
-                val classes = KARaceIngUtil.creatableClasses(container)
-                if (!classes.isEmpty()) {
-                    // a selection dialog needs at least two choices; with one possible kind it is used directly
-                    val index = if (classes.size() == 1) 0 else userInteractor.singleSelectionDialogBuilder.message("[Overlap] Which kind of element should the counterpart of " + KARaceIngUtil.nameOf(changedElement) + " below " + KARaceIngUtil.nameOf(container) + " (" + KARaceIngUtil.domainOf(container) + ") be?").
-                                    choices(KARaceIngUtil.classNames(classes)).windowModality(WindowModality.MODAL).startInteraction
-                    if (index >= 0 && index < classes.size()) {
-                        val counterpart = KARaceIngUtil.createChild(container, classes.get(index), KARaceIngUtil.nameOf(changedElement))
-                        System.out.println("Created counterpart " + KARaceIngUtil.nameOf(counterpart) + " in " + KARaceIngUtil.domainOf(counterpart))
-                        addCorrespondenceBetween(changedElement, counterpart, "overlap")
-                        for (message : KARaceIngOverlapRules.counterpartCreated(changedElement, counterpart, overlapping)) {
-                            userInteractor.notificationDialogBuilder.message(message).title(KARaceIngOverlapRules.TITLE).windowModality(WindowModality.MODELESS).startInteraction
-                        }
-                    }
+        for (block : blocks.filter[isAlive]) {
+            val updates = newArrayList
+            for (obsolete : block.parameters.filter[name.startsWith("signal:") && !wanted.containsKey(name)].toList) {
+                block.parameters.remove(obsolete)
+                updates += "removed " + obsolete.name
+            }
+            for (entry : wanted.entrySet) {
+                val parameter = block.parameters.findFirst[name == entry.key]
+                if (parameter === null) {
+                    addParameter(block, entry.key, entry.value, "string")
+                    updates += "added " + entry.key + " = " + entry.value
+                } else if (parameter.value != entry.value) {
+                    updates += entry.key + " " + parameter.value + " -> " + entry.value
+                    parameter.value = entry.value
                 }
-            } else if (choice == 1) {
-                val candidates = KARaceIngUtil.namedContents(overlapping)
-                // a selection dialog needs at least two choices; a single candidate is linked directly
-                val index = if (candidates.size() <= 1) candidates.size() - 1 else userInteractor.singleSelectionDialogBuilder.message("[Overlap] Which element of " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + ") corresponds to " + KARaceIngUtil.nameOf(changedElement) + "?").
-                                choices(KARaceIngUtil.nameList(candidates)).windowModality(WindowModality.MODAL).startInteraction
-                if (index >= 0 && index < candidates.size()) {
-                    addCorrespondenceBetween(changedElement, candidates.get(index), "overlap")
-                }
+            }
+            if (!updates.empty) {
+                inform("Simulation Engineer", "The signal interfaces of " + device.name + " (" + device.file + ") changed. Updated the signal"
+                    + " parameters of " + block.name + ": " + updates.join(", ") + ". Review and adapt the control logic of " + block.name
+                    + " and rerun the affected simulations." + (if (origin.empty) "" else " Origin: requirements traced to " + device.name + ": "
+                + origin.map[name].sort.take(15).join(", ") + (if (origin.size > 15) " and " + (origin.size - 15) + " more" else "") + "."))
             }
         }
     }
 }
 
+// ---- Simulink parameters ----------------------------------------------------------------------------------
 
-routine propagateRemovedElement(EObject changedElement) {
-    match{
-        val overlaps = retrieve many EObject corresponding to changedElement tagged "overlap"
-        val traces = retrieve many EObject corresponding to changedElement tagged "requirement"
+routine addParameter(sim::Block block, plain String as parameterName, plain String as value, plain String as type) {
+    create {
+        val parameter = new sim::Parameter
     }
-    update{
-        val tracedHere = EMFUtil.filterByMetamodel(traces, SimuLinkPackage.eINSTANCE)
-        for (requirement : tracedHere) {
-            recordTracesOfRequirement(requirement)
-        }
-        for (message : KARaceIngOverlapRules.removedTracedArtefact(changedElement, tracedHere)) {
-            userInteractor.notificationDialogBuilder.message(message).title(KARaceIngOverlapRules.TITLE).windowModality(WindowModality.MODELESS).startInteraction
-        }
-        for (trace : tracedHere) {
-            removeCorrespondenceBetween(changedElement, trace, "requirement")
-        }
-        for (overlapping : EMFUtil.filterByMetamodel(overlaps, SimuLinkPackage.eINSTANCE)) {
-            removeCorrespondenceBetween(changedElement, overlapping, "overlap")
-            if (KARaceIngUtil.isAlive(overlapping)) {
-                val choice = userInteractor.singleSelectionDialogBuilder.message("[Overlap] " + KARaceIngUtil.nameOf(changedElement) + " was removed. It overlaps with " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + "). Delete the counterpart or keep it?").
-                                choices(Arrays.asList("Delete counterpart", "Keep counterpart")).windowModality(WindowModality.MODAL).startInteraction
-                if (choice == 0) {
-                    System.out.println("Deleting counterpart " + KARaceIngUtil.nameOf(overlapping))
-                    KARaceIngOverlapRules.counterpartRemoved(overlapping)
-                    removeObject(overlapping)
-                }
-            }
-        }
+    update {
+        parameter.name = parameterName
+        parameter.value = value
+        parameter.type = type
+        parameter.readOnly = false
+        block.parameters += parameter
     }
 }
 
+// ---- notification -----------------------------------------------------------------------------------------
 
-// ---- attribute and structure level (KARaceIngOverlapRules) ----------------------------------------------
-
-routine recordTracesOfRequirement(EObject requirement) {
-    match{
-        val traced = retrieve many EObject corresponding to requirement tagged "requirement"
-    }
-    update{
-        KARaceIngOverlapRules.recordTraces(requirement, traced)
-    }
-}
-
-
-routine propagateStructureChange(EObject container, EObject child, String how) {
-    update{
-        KARaceIngOverlapRules.rememberContainer(child, container, how)
-        if (how == "added") {
-            propagateValueChange(container, "children", null, KARaceIngUtil.nameOf(child))
-        } else {
-            propagateValueChange(container, "children", KARaceIngUtil.nameOf(child), null)
-        }
-    }
-}
-
-
-routine propagateValueChange(EObject changed, String feature, String oldValue, String newValue) {
-    update{
-        propagateValueChangeFrom(changed, changed, feature, oldValue, newValue)
-    }
-}
-
-
-// The anchor is the changed element or the nearest container with overlaps (or requirement traces) in the
-// simulink model.
-routine propagateValueChangeFrom(EObject changed, EObject anchor, String feature, String oldValue, String newValue) {
-    match{
-        val overlaps = retrieve many EObject corresponding to anchor tagged "overlap"
-        val traces = retrieve many EObject corresponding to anchor tagged "requirement"
-    }
-    update{
-        val counterparts = KARaceIngUtil.alive(EMFUtil.filterByMetamodel(overlaps, SimuLinkPackage.eINSTANCE))
-        counterparts.addAll(KARaceIngUtil.alive(EMFUtil.filterByMetamodel(traces, SimuLinkPackage.eINSTANCE)))
-        if (counterparts.isEmpty()) {
-            if (anchor.eContainer() !== null) {
-                propagateValueChangeFrom(changed, anchor.eContainer(), feature, oldValue, newValue)
-            }
-            return
-        }
-        for (message : KARaceIngOverlapRules.propagate(changed, anchor, feature, oldValue, newValue, counterparts, overlaps, traces)) {
-            userInteractor.notificationDialogBuilder.message(message).title(KARaceIngOverlapRules.TITLE).windowModality(WindowModality.MODELESS).startInteraction
-        }
+routine inform(plain String as role, plain String as text) {
+    update {
+        userInteractor.notificationDialogBuilder.message("[Notify → " + role + "] " + text).title("KA-RaceIng consistency")
+            .windowModality(WindowModality.MODELESS).startInteraction
     }
 }

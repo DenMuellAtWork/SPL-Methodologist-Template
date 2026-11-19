@@ -42,9 +42,9 @@ The provided metamodels (UVL, configuration, CAD, brake system, BOM, Simulink) a
 ## 2. Overlap kinds and rules
 
 The scenarios need eleven kinds of semantic overlap. Every overlap correspondence of the initial state has one
-(`docs/OVERLAP_CATALOGUE.md`). The rules that propagate them are implemented in
-`consistency/.../karaceing/KARaceIngOverlapRules.java` and run in the generated `Overlap<Src>To<Tgt>`
-reactions on every attribute, reference and containment change.
+(`docs/OVERLAP_CATALOGUE.md`). The rules that propagate them are written in the overlap reactions
+`consistency/.../karaceing/overlap/Overlap<Src>To<Tgt>.reactions` (typed reactions per metamodel pair, no
+dialogs; geometry and material helpers in `OverlapUtil`), see `KARACEING.md`, section "Overlap CPRs".
 
 | Kind | Overlap | Report scenarios | Rules |
 |---|---|---|---|
@@ -79,8 +79,10 @@ reactions on every attribute, reference and containment change.
 Notifications are Vitruvius notification dialogs. Each one starts with `[Notify → <role>]` and contains, as far
 as the VSUM knows it: what changed (old → new), where (path of the element and model), what Vitruvius updated
 (propagation path, changed parameters), what the role has to do, the contact role and the change origin (the
-requirements traced to the changed artefact, most recent first). Values written by a rule cause no echo, and a
-role gets one notification per state of the changed artefact.
+requirements traced to the changed artefact). A rule writes a value only if it differs, so values written by a
+rule cause no echo; a rule notifies only when it changed something or found a mismatch. The overlap CPRs ask no
+questions: 1:1 counterparts (BOM items, Simulink blocks, tyre parameter sets) are created and deleted
+automatically, the owners of all other overlapping artefacts are notified.
 
 Roles of the models: DES `des.cad` Design Engineer, `kin.cad` Kinematics Engineer, `aero.cad` Aerodynamics
 Engineer, `crash.cad` Crash Structure Engineer, `sim.simulink` Simulation Engineer, `thermo.thermal`
@@ -186,7 +188,8 @@ mirror the pins.
    adapt the control logic (step 5). The BOTS requirements trace to the integrated unit, so removing the old
    switch violates nothing.
 
-Not covered: the BOM update of step 1 (the old BOM items are kept by the default answer).
+The BOM follows as well (step 1): the integrated unit gets the item `ELEC-IntegratedBrakeControlUnit`, the items
+of the two removed devices are deleted (1:1).
 
 ### R7 Missing wear tracking (KA-RaceIng-7) – `reportScenario7WearTracking`
 
@@ -230,8 +233,8 @@ edited with; there is no change in the VSUM that could be propagated.
 - The VSUM knows roles, not persons, dates or versions: explanations name the responsible role and model
   file; "version" is the current state of the model.
 - Some semantics follow conventions of the CAD model (`*Half` parts → two-piece; `Cut` → vented) and a material
-  table in `KARaceIngOverlapRules` (the same table is used by `initstate.py`).
-- Generic notifications also follow overlaps found by walking up the containment (a change inside an assembly
-  reaches the counterparts of the assembly).
+  table in `OverlapUtil` (the same table is used by `initstate.py`).
+- Rule notifications follow overlaps found by walking up the containment: a change inside an assembly reaches the
+  counterparts of the nearest assembly that has counterparts in the other model.
 - Vitruvius propagates a change sequence per CPS; a commit that both adds and removes artefacts may be checked
   before the additions are mapped (R6 therefore uses two commits).

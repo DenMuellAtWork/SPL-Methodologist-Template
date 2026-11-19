@@ -253,9 +253,12 @@ svg .r:hover rect { fill: var(--hl); }
     <p class="note">Recorded from the scenario tests: each test starts from the initial state, makes the modeller's change in one model and
       answers the dialogs of the reactions. The diagram compares the state after the test with the initial state (instances matched by their
       Vitruvius UUID); the log lists what the modeller changed, what the reactions changed in which model, the dialogs answered and the
-      notifications sent to the stakeholder roles. After each scenario the three configurations are checked against the evolved feature model
-      with VitruvOCL (tree structure and the 100 Boolean cross-tree constraints); scenarios marked ⚠ leave a configuration that is no longer
-      a valid product. Family R contains the KA-RaceIng scenarios of the Inconsistency Scenarios TechReport,
+      notifications sent to the stakeholder roles. Only the Feature CPRs ask questions: the overlap CPRs (reworked 2026-11-19) create and
+      delete 1:1 counterparts (BOM items, Simulink blocks, tyre parameter sets) on their own and notify the owners of all other overlapping
+      artefacts; where a scenario needs a follow-up change in another model, the test makes it as that role's next step.
+      After each scenario the three configurations are checked against the evolved feature model
+      with VitruvOCL (tree structure and the 113 cross-tree constraints, value comparisons by their presence part); scenarios marked ⚠ leave
+      a configuration that is no longer a valid product. Family R contains the KA-RaceIng scenarios of the Inconsistency Scenarios TechReport,
       which exercise the attribute-level overlap rules (see REPORT_SCENARIOS.md). In the correspondence table of the explorer above,
       every overlap shows its kind (K1–K11, hover for the description).</p>
     <div class="scen">

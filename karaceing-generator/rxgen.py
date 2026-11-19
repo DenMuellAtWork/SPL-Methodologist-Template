@@ -6,8 +6,7 @@
              class-specific create routines differ.
              FeatureRemovalTo<MM>: handling of removed features (per metamodel).
 * reverse/   <MM>ToFeature: new / removed artefacts without a feature (solution space -> problem space).
-* overlap/   Overlap<Src>To<Tgt>: propagation along 'overlap' correspondences between domains and
-             cleanup of 'requirement' trace links.
+* overlap/   Overlap<Src>To<Tgt>: hand-written (not generated); only registered in the CPS list.
 * config/    FeatureEvolutionToConfig (uvl -> config): removed features are removed from the configurations.
 """
 import os, re, sys, csv, itertools
@@ -734,252 +733,15 @@ reaction {el}Deleted{{
 
 
 # ============================================================================== overlap propagation
-OVERLAP_TMPL = '''
-import tools.vitruv.methodologisttemplate.consistency.EMFUtil;
-import tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngUtil;
-import tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngOverlapRules;
-import tools.vitruv.change.interaction.UserInteractionOptions.WindowModality
-import java.util.Arrays
-import @@TPKG@@.@@TPREFIX@@Package;
-
-@@IMPORTS@@
-
-// Consistency between semantically overlapping artefacts (@@SRC@@ -> @@TGT@@), based on the correspondences
-// tagged "overlap" in the VSUM:
-// * a new element below an artefact that overlaps with @@TGT@@ artefacts gets a counterpart there (created or
-//   linked), or the overlap is ignored;
-// * when an artefact with overlapping @@TGT@@ artefacts is removed, the counterparts are deleted or kept;
-// * trace links (tag "requirement") of removed elements are removed; removing an element traced to requirements
-//   reports the violated requirements (rule AR10);
-// * attribute and structure changes of an artefact (or of an element below it) are propagated to the overlapping
-//   @@TGT@@ artefacts by the rules in KARaceIngOverlapRules (AR1-AR13): derived values are updated, everything that
-//   cannot be resolved automatically is notified to the owner of the counterpart.
-
-reactions: @@SEG@@
-in reaction to changes in @@SA@@
-execute actions in @@TA@@
-
-@@REACTIONS@@
-
-routine propagateNewElement(EObject changedElement) {
-    match{
-        val ownOverlaps = retrieve many EObject corresponding to changedElement tagged "overlap"
-        val parentOverlaps = retrieve many EObject corresponding to changedElement.eContainer() tagged "overlap"
-    }
-    update{
-        if (!ownOverlaps.isEmpty()) {
-            return // counterpart already exists (e.g. the element itself was created as a counterpart)
-        }
-        val counterparts = KARaceIngUtil.alive(EMFUtil.filterByMetamodel(parentOverlaps, @@TPREFIX@@Package.eINSTANCE))
-        for (overlapping : counterparts) {
-            val choice = userInteractor.singleSelectionDialogBuilder.message("[Overlap] " + KARaceIngUtil.nameOf(changedElement) + " was added to " + KARaceIngUtil.nameOf(changedElement.eContainer()) + " (" + KARaceIngUtil.domainOf(changedElement) + "), which overlaps with " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + "). Create a counterpart, link an existing element, or ignore?").
-                            choices(Arrays.asList("Create counterpart", "Link existing element", "Ignore")).windowModality(WindowModality.MODAL).startInteraction
-            if (choice == 0) {
-                val container = KARaceIngUtil.counterpartContainer(overlapping)
-                val classes = KARaceIngUtil.creatableClasses(container)
-                if (!classes.isEmpty()) {
-                    // a selection dialog needs at least two choices; with one possible kind it is used directly
-                    val index = if (classes.size() == 1) 0 else userInteractor.singleSelectionDialogBuilder.message("[Overlap] Which kind of element should the counterpart of " + KARaceIngUtil.nameOf(changedElement) + " below " + KARaceIngUtil.nameOf(container) + " (" + KARaceIngUtil.domainOf(container) + ") be?").
-                                    choices(KARaceIngUtil.classNames(classes)).windowModality(WindowModality.MODAL).startInteraction
-                    if (index >= 0 && index < classes.size()) {
-                        val counterpart = KARaceIngUtil.createChild(container, classes.get(index), KARaceIngUtil.nameOf(changedElement))
-                        System.out.println("Created counterpart " + KARaceIngUtil.nameOf(counterpart) + " in " + KARaceIngUtil.domainOf(counterpart))
-                        addCorrespondenceBetween(changedElement, counterpart, "overlap")
-                        showNotifications(KARaceIngOverlapRules.counterpartCreated(changedElement, counterpart, overlapping))
-                    }
-                }
-            } else if (choice == 1) {
-                val candidates = KARaceIngUtil.namedContents(overlapping)
-                // a selection dialog needs at least two choices; a single candidate is linked directly
-                val index = if (candidates.size() <= 1) candidates.size() - 1 else userInteractor.singleSelectionDialogBuilder.message("[Overlap] Which element of " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + ") corresponds to " + KARaceIngUtil.nameOf(changedElement) + "?").
-                                choices(KARaceIngUtil.nameList(candidates)).windowModality(WindowModality.MODAL).startInteraction
-                if (index >= 0 && index < candidates.size()) {
-                    addCorrespondenceBetween(changedElement, candidates.get(index), "overlap")
-                }
-            }
-        }
-    }
-}
-
-
-routine propagateRemovedElement(EObject changedElement) {
-    match{
-        val overlaps = retrieve many EObject corresponding to changedElement tagged "overlap"
-        val traces = retrieve many EObject corresponding to changedElement tagged "requirement"
-    }
-    update{
-        val tracedHere = EMFUtil.filterByMetamodel(traces, @@TPREFIX@@Package.eINSTANCE)
-        for (requirement : tracedHere) {
-            recordTracesOfRequirement(requirement)
-        }
-        showNotifications(KARaceIngOverlapRules.removedTracedArtefact(changedElement, tracedHere))
-        for (trace : tracedHere) {
-            removeCorrespondenceBetween(changedElement, trace, "requirement")
-        }
-        for (overlapping : EMFUtil.filterByMetamodel(overlaps, @@TPREFIX@@Package.eINSTANCE)) {
-            removeCorrespondenceBetween(changedElement, overlapping, "overlap")
-            if (KARaceIngUtil.isAlive(overlapping)) {
-                val choice = userInteractor.singleSelectionDialogBuilder.message("[Overlap] " + KARaceIngUtil.nameOf(changedElement) + " was removed. It overlaps with " + KARaceIngUtil.nameOf(overlapping) + " (" + KARaceIngUtil.domainOf(overlapping) + "). Delete the counterpart or keep it?").
-                                choices(Arrays.asList("Delete counterpart", "Keep counterpart")).windowModality(WindowModality.MODAL).startInteraction
-                if (choice == 0) {
-                    System.out.println("Deleting counterpart " + KARaceIngUtil.nameOf(overlapping))
-                    KARaceIngOverlapRules.counterpartRemoved(overlapping)
-                    removeObject(overlapping)
-                }
-            }
-        }
-    }
-}
-
-
-// ---- attribute and structure level (KARaceIngOverlapRules) ----------------------------------------------
-
-routine recordTracesOfRequirement(EObject requirement) {
-    match{
-        val traced = retrieve many EObject corresponding to requirement tagged "requirement"
-    }
-    update{
-        KARaceIngOverlapRules.recordTraces(requirement, traced)
-    }
-}
-
-
-routine propagateStructureChange(EObject container, EObject child, String how) {
-    update{
-        KARaceIngOverlapRules.rememberContainer(child, container, how)
-        if (how == "added") {
-            propagateValueChange(container, "children", null, KARaceIngUtil.nameOf(child))
-        } else {
-            propagateValueChange(container, "children", KARaceIngUtil.nameOf(child), null)
-        }
-    }
-}
-
-
-routine propagateValueChange(EObject changed, String feature, String oldValue, String newValue) {
-    update{
-        propagateValueChangeFrom(changed, changed, feature, oldValue, newValue)
-    }
-}
-
-
-// The anchor is the changed element or the nearest container with overlaps (or requirement traces) in the
-// @@TGT@@ model.
-routine propagateValueChangeFrom(EObject changed, EObject anchor, String feature, String oldValue, String newValue) {
-    match{
-        val overlaps = retrieve many EObject corresponding to anchor tagged "overlap"
-        val traces = retrieve many EObject corresponding to anchor tagged "requirement"
-    }
-    update{
-        val counterparts = KARaceIngUtil.alive(EMFUtil.filterByMetamodel(overlaps, @@TPREFIX@@Package.eINSTANCE))
-        counterparts.addAll(KARaceIngUtil.alive(EMFUtil.filterByMetamodel(traces, @@TPREFIX@@Package.eINSTANCE)))
-        if (counterparts.isEmpty()) {
-            if (anchor.eContainer() !== null) {
-                propagateValueChangeFrom(changed, anchor.eContainer(), feature, oldValue, newValue)
-            }
-            return
-        }
-        showNotifications(KARaceIngOverlapRules.propagate(changed, anchor, feature, oldValue, newValue, counterparts, overlaps, traces))
-    }
-}
-'''
-
-
-def gen_overlap(src, tgt):
+# The overlap reactions (overlap/Overlap<Src>To<Tgt>.reactions) are written by hand since the rework of
+# 2026-11-19 (typed rules per metamodel pair in the Reactions language, see KARACEING.md). This script only
+# registers their segments in the list of change propagation specifications.
+def register_overlap(src, tgt):
     s, t = MMS[src], MMS[tgt]
     seg = f'overlap{s["short"]}To{t["short"]}'
-    imports = f'import "{s["ns"]}" as {s["alias"]}'
-    ta = t['alias']
-    if src == tgt:
-        ta = s['alias']
-    else:
-        imports += f'\nimport "{t["ns"]}" as {t["alias"]}'
-    rx = ''
-    for el, cont, ref in s['inserted']:
-        rx += f'''
-reaction NewElementIn{cont}{cap(ref)}{{
-    after element {s["alias"]}::{el} inserted in {s["alias"]}::{cont}[{ref}]
-    call propagateNewElement(newValue)
-}}
-'''
-    for el in s['deleted']:
-        rx += f'''
-reaction {el}Removed{{
-    after element {s["alias"]}::{el} deleted
-    call propagateRemovedElement(affectedEObject)
-}}
-'''
-    a = s['alias']
-    for el, cont, ref in s['inserted'] + STRUCTURE_EXTRA.get(src, []):
-        rx += f'''
-reaction StructureAddedIn{cont}{cap(ref)}{{
-    after element {a}::{el} inserted in {a}::{cont}[{ref}]
-    call propagateStructureChange(affectedEObject, newValue, "added")
-}}
-
-reaction StructureRemovedFrom{cont}{cap(ref)}{{
-    after element {a}::{el} removed from {a}::{cont}[{ref}]
-    call propagateStructureChange(affectedEObject, oldValue, "removed")
-}}
-'''
-    for trig in VALUE_TRIGGERS.get(src, []):
-        c, f, k = (trig + ('attr',))[:3]
-        name = f'{c}{cap(f)}Changed'
-        if k == 'attr':
-            rx += f'''
-reaction {name}{{
-    after attribute replaced at {a}::{c}[{f}]
-    call propagateValueChange(affectedEObject, "{f}", String.valueOf(oldValue), String.valueOf(newValue))
-}}
-'''
-        elif k == 'ref':
-            rx += f'''
-reaction {name}{{
-    after element replaced at {a}::{c}[{f}]
-    call propagateValueChange(affectedEObject, "{f}", KARaceIngUtil.nameOf(oldValue), KARaceIngUtil.nameOf(newValue))
-}}
-'''
-        else:
-            rx += f'''
-reaction {name}Inserted{{
-    after attribute inserted in {a}::{c}[{f}]
-    call propagateValueChange(affectedEObject, "{f}", null, String.valueOf(newValue))
-}}
-
-reaction {name}Removed{{
-    after attribute removed from {a}::{c}[{f}]
-    call propagateValueChange(affectedEObject, "{f}", String.valueOf(oldValue), null)
-}}
-'''
-    write(f'{RX}/overlap/Overlap{s["short"]}To{t["short"]}.reactions',
-          sub(OVERLAP_TMPL, TPKG=t['pkg'], TPREFIX=t['prefix'], IMPORTS=imports, SRC=src, TGT=tgt, SEG=seg, SA=s['alias'], TA=ta, REACTIONS=rx))
+    path = f'{RX}/overlap/Overlap{s["short"]}To{t["short"]}.reactions'
+    assert os.path.exists(path), f'missing hand-written overlap reactions {path}'
     SEGMENTS.append((seg, True))
-
-
-# attribute / reference changes propagated by the overlap rules (KARaceIngOverlapRules): (class, feature[, kind])
-# kind: attr (single-valued attribute, default), ref (single-valued non-containment reference), many (multi-valued attribute)
-VALUE_TRIGGERS = {
-    'cad': [('DocumentObject', 'name'), ('DocumentObject', 'x'), ('DocumentObject', 'y'), ('DocumentObject', 'z'), ('Box', 'length'),
-            ('Box', 'width'), ('Box', 'height'), ('Cylinder', 'radius'), ('Cylinder', 'height'), ('Sphere', 'radius'), ('Cone', 'radius1'),
-            ('Cone', 'radius2'), ('Cone', 'height'), ('BooleanOperation', 'operation'), ('Solid', 'material', 'ref')],
-    'requirements': [('Requirement', 'text'), ('Requirement', 'allowedValues', 'many')],
-    'electrical': [('ElectricalElement', 'name'), ('ElectricalElement', 'partNumber'), ('Device', 'mountingPosition'), ('Device', 'kind'),
-                   ('Pin', 'signal')],
-    'simulink': [('Parameter', 'value')],
-    'thermal': [('ThermalComponent', 'material'), ('ThermalComponent', 'supplier'), ('ThermalComponent', 'temperatureLimit'),
-                ('ThermalComponent', 'thermalConductivity'), ('ThermalComponent', 'specificHeatCapacity'), ('HeatSource', 'maxTemperature'),
-                ('HeatSource', 'heatLoad'), ('AnalysisCase', 'passed')],
-    'testbench': [('TestCase', 'passCriterion'), ('TestStep', 'expectedResult')],
-    'bom': [('StringParameterValue', 'value'), ('DoubleParameterValue', 'value'), ('Item', 'numberOfItems')],
-    'brakesystem': [('BrakeDisk', 'ventilated'), ('BrakeDisk', 'brakeDiskThicknessInMM'), ('BrakeDisk', 'minimumThicknessInMM'),
-                    ('BrakeDisk', 'diameterInMM'), ('BrakeComponent', 'specificationType'), ('BrakeComponent', 'OEM_number'),
-                    ('BrakeCaliper', 'pistonDiameterInMM'), ('BrakePad', 'thicknessInMM'), ('BrakePad', 'wearWarning')],
-}
-# containments whose changes are structure changes in addition to the 'inserted' list of the metamodel
-STRUCTURE_EXTRA = {
-    'electrical': [('Pin', 'Device', 'pins')],
-    'brakesystem': [('BrakePad', 'BrakeCaliper', 'brakePads')],
-}
 
 
 # ============================================================================== configuration + constraints
@@ -1132,7 +894,8 @@ def check_unique_pairs():
 
 if __name__ == '__main__':
     import shutil
-    shutil.rmtree(RX, ignore_errors=True)
+    for generated in ('fcpr', 'reverse', 'config'):      # overlap/ is hand-written
+        shutil.rmtree(f'{RX}/{generated}', ignore_errors=True)
     for r in ROLES:
         gen_role(*r)
     for mm in ['requirements', 'cad', 'electrical', 'simulink', 'thermal', 'testbench']:
@@ -1142,7 +905,7 @@ if __name__ == '__main__':
     for mm in ['bom', 'brakesystem']:          # their artefacts need a feature as well
         gen_reverse(mm)
     for s, t in overlap_pairs():
-        gen_overlap(s, t)
+        register_overlap(s, t)
     gen_config()
     gen_java()
     check_unique_pairs()

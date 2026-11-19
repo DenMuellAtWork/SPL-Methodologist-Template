@@ -47,8 +47,8 @@ import tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngUtil;
  *
  * <p>Dialog answers are matched by message text. Every test first registers the answers that matter
  * for its scenario and then calls {@link #answerRemainingDialogsWithDefaults()}, which answers all other
- * dialogs conservatively (ignore overlaps, keep artefacts and features, no new features; a new artefact is
- * mapped to the features of the element it overlaps with or to the feature of its containing element).
+ * dialogs conservatively (keep artefacts and features, no new features; a new artefact is mapped to the
+ * features of the element it overlaps with or to the feature of its containing element).
  *
  * <p>After every test the rule "every artefact corresponds to a feature" is checked on the resulting state.
  */
@@ -440,9 +440,10 @@ public abstract class KARaceIngTestBase {
     }
 
     /**
-     * Conservative answers for all dialogs not scripted by the test: overlaps of new elements are ignored,
-     * counterparts of removed elements are kept, new artefacts get no feature, artefacts of removed features
-     * are kept without feature and features without realisation are kept.
+     * Conservative answers for all dialogs of the Feature CPRs not scripted by the test: a new artefact gets the
+     * features of the element it overlaps with or the feature of its containing element, artefacts of removed
+     * features are kept and mapped to the parent feature, features without realisation are kept. (The overlap
+     * CPRs ask nothing: they create 1:1 counterparts and notify the owners of other overlapping artefacts.)
      */
     /** Answers all matching dialogs with the first choice that starts with the given prefix. */
     protected void answerAlwaysStartingWith(String choicePrefix, String... messageFragments) {
@@ -451,8 +452,6 @@ public abstract class KARaceIngTestBase {
     }
 
     protected void answerRemainingDialogsWithDefaults() {
-        answerAlways("Ignore", "[Overlap]", "was added to");
-        answerAlways("Keep counterpart", "[Overlap]", "was removed");
         // every artefact corresponds to a feature: a new artefact gets the features of the element it overlaps
         // with, otherwise the feature of its containing element
         answerAlwaysStartingWith("Features of the overlapping element", "[FCPR] The new", "It overlaps with");
