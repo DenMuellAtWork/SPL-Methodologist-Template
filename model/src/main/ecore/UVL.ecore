@@ -71,35 +71,69 @@
   <eClassifiers xsi:type="ecore:EClass" name="Float" eSuperTypes="#//Attribute"/>
   <eClassifiers xsi:type="ecore:EClass" name="String" eSuperTypes="#//Attribute"/>
   <eClassifiers xsi:type="ecore:EClass" name="BinaryConst" eSuperTypes="#//Formula">
-    <eStructuralFeatures xsi:type="ecore:EReference" name="has" lowerBound="1" eType="#//LogicalOperator"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="has" lowerBound="1" eType="#//LogicalOperator"
+        containment="true"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="connects" lowerBound="2"
         upperBound="2" eType="#//Formula" containment="true"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Formula" abstract="true"/>
   <eClassifiers xsi:type="ecore:EClass" name="Constraint">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+      <details key="documentation" value="A cross-tree or cross-domain constraint. The name identifies the constraint (e.g. C001); it is the name of the generated VitruvOCL invariant."/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
     <eStructuralFeatures xsi:type="ecore:EReference" name="formula" lowerBound="1"
         eType="#//Formula" containment="true"/>
   </eClassifiers>
-  <eClassifiers xsi:type="ecore:EClass" name="ParenthesisConst" eSuperTypes="#//Formula"/>
-  <eClassifiers xsi:type="ecore:EClass" name="Negation" eSuperTypes="#//Formula"/>
+  <eClassifiers xsi:type="ecore:EClass" name="ParenthesisConst" eSuperTypes="#//Formula">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="formula" lowerBound="1"
+        eType="#//Formula" containment="true"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Negation" eSuperTypes="#//Formula">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="formula" lowerBound="1"
+        eType="#//Formula" containment="true"/>
+  </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Predicate" eSuperTypes="#//Formula">
     <eStructuralFeatures xsi:type="ecore:EReference" name="connects" lowerBound="2"
-        upperBound="2" eType="#//Term"/>
-    <eStructuralFeatures xsi:type="ecore:EReference" name="has" lowerBound="1" eType="#//Operator"/>
+        upperBound="2" eType="#//Term" containment="true"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="has" lowerBound="1" eType="#//Operator"
+        containment="true"/>
   </eClassifiers>
-  <eClassifiers xsi:type="ecore:EClass" name="Reference" eSuperTypes="#//Formula"/>
+  <eClassifiers xsi:type="ecore:EClass" name="Reference" eSuperTypes="#//Formula">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+      <details key="documentation" value="A feature used in a constraint: the constraint is true for this feature if the feature is selected."/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="feature" lowerBound="1"
+        eType="#//Feature"/>
+  </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="LogicalOperator" abstract="true"/>
   <eClassifiers xsi:type="ecore:EClass" name="And" eSuperTypes="#//LogicalOperator"/>
   <eClassifiers xsi:type="ecore:EClass" name="LogicalOr" eSuperTypes="#//LogicalOperator"/>
   <eClassifiers xsi:type="ecore:EClass" name="Implication" eSuperTypes="#//LogicalOperator"/>
   <eClassifiers xsi:type="ecore:EClass" name="Equivalence" eSuperTypes="#//LogicalOperator"/>
   <eClassifiers xsi:type="ecore:EClass" name="Term" abstract="true"/>
-  <eClassifiers xsi:type="ecore:EClass" name="ParenthesisExpression" eSuperTypes="#//Term"/>
-  <eClassifiers xsi:type="ecore:EClass" name="Constant" eSuperTypes="#//Term"/>
-  <eClassifiers xsi:type="ecore:EClass" name="Function" abstract="true" eSuperTypes="#//Term"/>
-  <eClassifiers xsi:type="ecore:EClass" name="TermReference" eSuperTypes="#//Term"/>
+  <eClassifiers xsi:type="ecore:EClass" name="ParenthesisExpression" eSuperTypes="#//Term">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="term" lowerBound="1" eType="#//Term"
+        containment="true"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Constant" eSuperTypes="#//Term">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="value" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EDouble"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Function" abstract="true" eSuperTypes="#//Term">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="feature" eType="#//Feature"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="TermReference" eSuperTypes="#//Term">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/GenModel">
+      <details key="documentation" value="The value of a typed feature (its attribute) used in a predicate."/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="feature" lowerBound="1"
+        eType="#//Feature"/>
+  </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="BinaryExpression" eSuperTypes="#//Term">
-    <eStructuralFeatures xsi:type="ecore:EReference" name="has" lowerBound="1" eType="#//TermOperator"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="has" lowerBound="1" eType="#//TermOperator"
+        containment="true"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="connects" lowerBound="2"
+        upperBound="2" eType="#//Term" containment="true"/>
   </eClassifiers>
   <eClassifiers xsi:type="ecore:EClass" name="Operator" abstract="true"/>
   <eClassifiers xsi:type="ecore:EClass" name="Equals" eSuperTypes="#//Operator"/>

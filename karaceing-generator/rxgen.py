@@ -850,8 +850,9 @@ public final class KARaceIngChangePropagationSpecifications {
     /**
      * The complete set used by the scenario tests: Feature CPRs per stakeholder role (combined root +
      * feature reactions), feature removal, solution space to problem space, overlap propagation between the
-     * domains and ConfigCPRs (feature2config from the template plus the removal of features from the
-     * configurations).
+     * domains, ConfigCPRs (feature2config from the template plus the removal of features from the
+     * configurations) and the constraint CPRs (uvl2uvl of the template plus featureConstraintsToVOCL: constraints of
+     * removed features are deleted, the VitruvOCL invariants are generated again when constraints change).
      */
     public static List<ChangePropagationSpecification> all() {
         return List.of(
@@ -867,7 +868,8 @@ def gen_java():
     for seg, registered in SEGMENTS:
         if registered:
             items.append(f'            new mir.reactions.{seg}.{cap(seg)}ChangePropagationSpecification()')
-    items.append('            new mir.reactions.uvl2uvl.Uvl2uvlChangePropagationSpecification()')
+    # uvl -> uvl: uvl2uvl of the template combined with the constraint CPRs (constraints/, hand-written)
+    items.append('            new mir.reactions.uvlToUvlKARaceIng.UvlToUvlKARaceIngChangePropagationSpecification()')
     os.makedirs(os.path.dirname(JAVA_LIST), exist_ok=True)
     open(JAVA_LIST, 'w').write(sub(JAVA_TMPL, ITEMS=',\n'.join(items)))
 
@@ -886,7 +888,7 @@ def check_unique_pairs():
         m = re.search(r'in reaction to changes in (\w+)\s+execute actions in (\w+)', t)
         pairs[seg] = (al[m.group(1)], al[m.group(2)])
     seen = {}
-    for seg, registered in SEGMENTS + [('uvl2uvl', True)]:
+    for seg, registered in SEGMENTS + [('uvlToUvlKARaceIng', True)]:
         if registered:
             assert pairs[seg] not in seen, f'{seg} and {seen[pairs[seg]]} both propagate {pairs[seg]}'
             seen[pairs[seg]] = seg
@@ -894,7 +896,7 @@ def check_unique_pairs():
 
 if __name__ == '__main__':
     import shutil
-    for generated in ('fcpr', 'reverse', 'config'):      # overlap/ is hand-written
+    for generated in ('fcpr', 'reverse', 'config'):      # overlap/ and constraints/ are hand-written
         shutil.rmtree(f'{RX}/{generated}', ignore_errors=True)
     for r in ROLES:
         gen_role(*r)

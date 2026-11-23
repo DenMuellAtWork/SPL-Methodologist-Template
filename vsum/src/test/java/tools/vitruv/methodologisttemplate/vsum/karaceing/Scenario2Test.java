@@ -17,10 +17,10 @@ import org.junit.jupiter.api.io.TempDir;
  * Scenario 2: a new constraint is added to the variability model of one domain (concrete instances 2.1-A to 2.1-H).
  * Expected: the configurations that are no longer valid products are detected.
  *
- * <p>The cross-tree constraints cannot be stored in the UVL model of the VSUM (see KARACEING.md); they are VitruvOCL
- * invariants in the constraint store of the VSUM ({@link ConstraintStore}: {@code feature_constraints.ocl} in the
- * storage folder). A test adds the constraint there (in the syntax of the role models, translated like
- * {@code oclgen.py}), and checks the configurations before and after the change with VitruvOCL. The artefacts
+ * <p>The cross-tree constraints are part of the UVL model of the VSUM (since 2026-11-23, see KARACEING.md). A test adds
+ * the constraint to the UVL model ({@link ConstraintStore#add}, in the syntax of the role models); the constraint CPRs
+ * generate the VitruvOCL invariants in the constraint store of the VSUM again ({@code feature_constraints.ocl} in the
+ * storage folder), and the test checks the configurations before and after the change with VitruvOCL. The artefacts
  * affected by a constraint are the artefacts that realise the features it names (shown in the explorer).
  *
  * <p>Constraints that compare values of typed features (2.1-A, 2.1-B, 2.1-C, 2.1-G) are checked for their presence

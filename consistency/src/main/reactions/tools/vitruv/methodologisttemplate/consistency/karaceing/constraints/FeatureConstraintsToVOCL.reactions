@@ -1,0 +1,79 @@
+import tools.vitruv.methodologisttemplate.consistency.UVLConstraintsToVitruvOCL
+import tools.vitruv.change.interaction.UserInteractionOptions.WindowModality
+import org.eclipse.emf.ecore.util.EcoreUtil
+
+import "http://vitruv.tools/methodologisttemplate/uvl" as uvl
+
+// Constraint CPRs (2026-11-23). The cross-tree constraints are part of the UVL model (UVLModel.constraints,
+// Constraint.name = C001, C002, ...); the VitruvOCL invariants that check the configurations are generated from them.
+// * A feature is removed: every constraint that names it, or a feature below it, is deleted (decision 2026-11-23:
+//   automatically, no dialog), because a constraint must not refer to a feature outside the feature model. The
+//   Variability Engineer is notified with the deleted constraints.
+// * A constraint is added or removed (or the whole constraint container is replaced): the VitruvOCL invariants are
+//   generated again from the UVL model and written to the constraint store of the VSUM,
+//   <folder of karaceing.uvl>/constraints/feature_constraints.ocl (UVLConstraintsToVitruvOCL.writeToConstraintStore).
+// A feature is only treated as removed if it is not contained anywhere any more (a move is no removal).
+
+reactions: featureConstraintsToVOCL
+in reaction to changes in uvl
+execute actions in uvl
+
+reaction FeatureOfConstraintsRemoved {
+    after element uvl::Feature removed from uvl::Group[feature]
+    with oldValue.eContainer() === null
+    call removeConstraintsOfFeature(oldValue, affectedEObject)
+}
+
+reaction ConstraintAdded {
+    after element uvl::Constraint inserted in uvl::Constraints[constraint]
+    call regenerateVOCL(affectedEObject)
+}
+
+reaction ConstraintRemoved {
+    after element uvl::Constraint removed from uvl::Constraints[constraint]
+    call regenerateVOCL(affectedEObject)
+}
+
+reaction ConstraintContainerReplaced {
+    after element uvl::Constraints replaced at uvl::UVLModel[constraints]
+    call regenerateVOCLOfModel(affectedEObject)
+}
+
+
+routine removeConstraintsOfFeature(uvl::Feature feature, uvl::Group group) {
+    update {
+        val uvlModel = EcoreUtil.getRootContainer(group)
+        val affected = UVLConstraintsToVitruvOCL.constraintsReferringTo(uvlModel, feature)
+        if (!affected.isEmpty()) {
+            val description = UVLConstraintsToVitruvOCL.describe(affected)
+            for (constraint : affected) {
+                removeObject(constraint)
+            }
+            UVLConstraintsToVitruvOCL.writeToConstraintStore(uvlModel)
+            inform("Variability Engineer", "The feature " + feature.name + " was removed. The constraints that named it (or a feature below it) were deleted: "
+                + description + ". The VitruvOCL invariants of the configurations were generated again.")
+        }
+    }
+}
+
+
+routine regenerateVOCL(uvl::Constraints constraints) {
+    update {
+        UVLConstraintsToVitruvOCL.writeToConstraintStore(EcoreUtil.getRootContainer(constraints))
+    }
+}
+
+
+routine regenerateVOCLOfModel(uvl::UVLModel uvlModel) {
+    update {
+        UVLConstraintsToVitruvOCL.writeToConstraintStore(uvlModel)
+    }
+}
+
+
+routine inform(plain String as role, plain String as text) {
+    update {
+        userInteractor.notificationDialogBuilder.message("[Notify → " + role + "] " + text).title("KA-RaceIng consistency")
+            .windowModality(WindowModality.MODELESS).startInteraction
+    }
+}

@@ -13,10 +13,10 @@ Output : <OUT> is the storage folder of a VSUM, in the same layout that Vitruviu
          the placeholder file:/KARACEING_INITIAL_STATE, which the test replaces by the folder the VSUM
          is copied to. The hrefs in correspondences.correspondence are relative ("../des.cad#//...").
 
-The UVL and configuration metamodels are used exactly as provided: the feature model contains the
-feature tree only (typed features carry an Integer attribute); cross-tree constraints cannot be
-expressed with the UVL metamodel and are not part of the model (they are only used here to check
-that the three configurations are valid). The configurations are named after their car (EV3, CV2, CV1,
+The feature model contains the feature tree (typed features carry an Integer attribute) and, since
+2026-11-23, the cross-tree constraints C001 ... C113 (UVLModel.constraints, built by uvlconstraints.py; the
+UVL metamodel was extended for this, see docs/UVL_CONSTRAINTS_TO_OCL.md). They are also used here to check
+that the three configurations are valid. The configurations are named after their car (EV3, CV2, CV1,
 in this order in the configuration model).
 
 Correspondence tags: ''            feature <-> artefact (FCPR), uvl <-> config, feature <-> config feature
@@ -30,6 +30,7 @@ from pyecore.resources.xmi import XMIResource
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import uvlcheck as U
+import uvlconstraints as UC
 
 TEMPLATE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ECORE = os.path.join(TEMPLATE_DIR, 'model', 'src', 'main', 'ecore')
@@ -138,7 +139,7 @@ for r in ROLES:                                  # one Mandatory group per domai
     build_subtree(DOMAIN_ROOT[r])
 assert len(FEATURE) == len(feats), (len(FEATURE), len(feats))
 
-# constraints (only used to check the configurations; the UVL metamodel cannot express them)
+# constraints (stored in the UVL model, UVLModel.constraints, and used to check the configurations)
 PREC = {'iff': 1, 'imp': 2, 'or': 3, 'and': 4}
 
 
@@ -163,11 +164,13 @@ def text(e, parent=0):
     raise ValueError(e)
 
 
-CONSTRAINTS = []                                            # (name, text, expr) - only used to check the configurations
+CONSTRAINTS = []                                            # (name, text, expr)
 for i, (e, raw, src) in enumerate(cons, 1):
     CONSTRAINTS.append((f'C{i:03d}', text(e), e))
 
 uvl = new('UVL', 'UVLModel', tree=new('UVL', 'FeatureTree', root=root_group))
+# cross-tree constraints as model elements (same names and order as oclgen.py / feature_constraints.ocl)
+uvl.constraints = UC.constraints(MM['UVL'], [(name, e) for name, txt, e in CONSTRAINTS], lambda q: FEATURE[q])
 
 # ----------------------------------------------------------------------------- configurations
 CFG = {}

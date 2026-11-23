@@ -46,32 +46,48 @@
     <genClasses ecoreClass="UVL.ecore#//Float"/>
     <genClasses ecoreClass="UVL.ecore#//String"/>
     <genClasses ecoreClass="UVL.ecore#//BinaryConst">
-      <genFeatures notify="false" createChild="false" propertySortChoices="true" ecoreFeature="ecore:EReference UVL.ecore#//BinaryConst/has"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//BinaryConst/has"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//BinaryConst/connects"/>
     </genClasses>
     <genClasses image="false" ecoreClass="UVL.ecore#//Formula"/>
     <genClasses ecoreClass="UVL.ecore#//Constraint">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute UVL.ecore#//Constraint/name"/>
       <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//Constraint/formula"/>
     </genClasses>
-    <genClasses ecoreClass="UVL.ecore#//ParenthesisConst"/>
-    <genClasses ecoreClass="UVL.ecore#//Negation"/>
-    <genClasses ecoreClass="UVL.ecore#//Predicate">
-      <genFeatures notify="false" createChild="false" propertySortChoices="true" ecoreFeature="ecore:EReference UVL.ecore#//Predicate/connects"/>
-      <genFeatures notify="false" createChild="false" propertySortChoices="true" ecoreFeature="ecore:EReference UVL.ecore#//Predicate/has"/>
+    <genClasses ecoreClass="UVL.ecore#//ParenthesisConst">
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//ParenthesisConst/formula"/>
     </genClasses>
-    <genClasses ecoreClass="UVL.ecore#//Reference"/>
+    <genClasses ecoreClass="UVL.ecore#//Negation">
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//Negation/formula"/>
+    </genClasses>
+    <genClasses ecoreClass="UVL.ecore#//Predicate">
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//Predicate/connects"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//Predicate/has"/>
+    </genClasses>
+    <genClasses ecoreClass="UVL.ecore#//Reference">
+      <genFeatures notify="false" createChild="false" propertySortChoices="true" ecoreFeature="ecore:EReference UVL.ecore#//Reference/feature"/>
+    </genClasses>
     <genClasses image="false" ecoreClass="UVL.ecore#//LogicalOperator"/>
     <genClasses ecoreClass="UVL.ecore#//And"/>
     <genClasses ecoreClass="UVL.ecore#//LogicalOr"/>
     <genClasses ecoreClass="UVL.ecore#//Implication"/>
     <genClasses ecoreClass="UVL.ecore#//Equivalence"/>
     <genClasses ecoreClass="UVL.ecore#//Term"/>
-    <genClasses ecoreClass="UVL.ecore#//ParenthesisExpression"/>
-    <genClasses ecoreClass="UVL.ecore#//Constant"/>
-    <genClasses ecoreClass="UVL.ecore#//Function"/>
-    <genClasses ecoreClass="UVL.ecore#//TermReference"/>
+    <genClasses ecoreClass="UVL.ecore#//ParenthesisExpression">
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//ParenthesisExpression/term"/>
+    </genClasses>
+    <genClasses ecoreClass="UVL.ecore#//Constant">
+      <genFeatures createChild="false" ecoreFeature="ecore:EAttribute UVL.ecore#//Constant/value"/>
+    </genClasses>
+    <genClasses ecoreClass="UVL.ecore#//Function">
+      <genFeatures notify="false" createChild="false" propertySortChoices="true" ecoreFeature="ecore:EReference UVL.ecore#//Function/feature"/>
+    </genClasses>
+    <genClasses ecoreClass="UVL.ecore#//TermReference">
+      <genFeatures notify="false" createChild="false" propertySortChoices="true" ecoreFeature="ecore:EReference UVL.ecore#//TermReference/feature"/>
+    </genClasses>
     <genClasses ecoreClass="UVL.ecore#//BinaryExpression">
-      <genFeatures notify="false" createChild="false" propertySortChoices="true" ecoreFeature="ecore:EReference UVL.ecore#//BinaryExpression/has"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//BinaryExpression/has"/>
+      <genFeatures property="None" children="true" createChild="true" ecoreFeature="ecore:EReference UVL.ecore#//BinaryExpression/connects"/>
     </genClasses>
     <genClasses ecoreClass="UVL.ecore#//Operator"/>
     <genClasses ecoreClass="UVL.ecore#//Equals"/>

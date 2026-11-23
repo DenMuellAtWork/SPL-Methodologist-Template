@@ -1,4 +1,7 @@
+<!DOCTYPE html>
+<html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KA-RaceIng Initial State</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,6 +20,8 @@
   --add-bg: #dcfce7; --del-bg: #fee2e2; --chg-bg: #ede9fe; --mov-bg: #e0f2fe;
   --lnk: #0f766e; --lnk-bg: #ccfbf1;
   --aff: #b45309; --aff-bg: #fef3c7;
+  --cf-prob: #6250d6; --cf-prj: #2a78d6; --cf-cad: #1baf7a; --cf-elec: #eda100; --cf-sim: #e87ba4; --cf-th: #e34948;
+  --cf-val: #008300; --cf-bom: #eb6834;
   --sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
@@ -29,6 +34,8 @@
   --add-bg: #12351f; --del-bg: #3b1414; --chg-bg: #2a2143; --mov-bg: #0c2a3d;
   --lnk: #5eead4; --lnk-bg: #0d3530;
   --aff: #fbbf24; --aff-bg: #3a2a0a;
+  --cf-prob: #9085e9; --cf-prj: #3987e5; --cf-cad: #199e70; --cf-elec: #c98500; --cf-sim: #d55181; --cf-th: #e66767;
+  --cf-val: #0ca30c; --cf-bom: #d95926;
   color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0f141a; --surface: #161e28; --ink: #e5eaf1; --muted: #93a0b2; --line: #2b3645; --focus: #5ec8dc;
@@ -39,6 +46,8 @@
   --add-bg: #12351f; --del-bg: #3b1414; --chg-bg: #2a2143; --mov-bg: #0c2a3d;
   --lnk: #5eead4; --lnk-bg: #0d3530;
   --aff: #fbbf24; --aff-bg: #3a2a0a;
+  --cf-prob: #9085e9; --cf-prj: #3987e5; --cf-cad: #199e70; --cf-elec: #c98500; --cf-sim: #d55181; --cf-th: #e66767;
+  --cf-val: #0ca30c; --cf-bom: #d95926;
   color-scheme: dark }
 
 html, body { background: var(--bg); color: var(--ink); }
@@ -111,6 +120,27 @@ td a { color: var(--focus); cursor: pointer; text-decoration: underline; text-un
 .tag.t0 { color: var(--t0); } .tag.t1 { color: var(--t1); } .tag.t2 { color: var(--t2); }
 svg text { font-family: var(--sans); }
 #map, #focus { display: block; max-width: 100%; height: auto; }
+[hidden] { display: none !important; }
+#map.chord { margin: 0 auto; }
+.ctrls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg button { font: 500 12px var(--sans); border: 0; background: var(--surface); color: var(--muted); padding: 3px 11px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--hl); color: var(--ink); }
+.seg button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ctrl-l { font-size: 12px; color: var(--muted); }
+svg.chord path.rib { stroke: var(--surface); stroke-width: 0.6; }
+svg.chord.hovering path.rib:not(.on) { opacity: 0.07; }
+svg.chord.hovering .cg:not(.on) { opacity: 0.4; }
+svg.chord .cg { cursor: pointer; }
+svg.chord .cg:focus { outline: none; }
+svg.chord .cg:focus-visible path { stroke: var(--focus); stroke-width: 2; }
+@media (prefers-reduced-motion: no-preference) { svg.chord path.rib, svg.chord .cg { transition: opacity .12s; } }
+.clegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); }
+.clegend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -2px; }
+#chordInfo { min-height: 1.45em; font-variant-numeric: tabular-nums; }
+#chordTable td.n { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) { #map.chord { min-width: 0; } }
 @media (max-width: 860px) { #map { min-width: 820px; } #focus { min-width: 640px; } }
 td.nw { white-space: nowrap; }
 .scen { display: grid; grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); gap: 18px; align-items: start; }
@@ -185,11 +215,17 @@ svg .r:hover rect { fill: var(--hl); }
   <section class="panel" aria-labelledby="map-h">
     <div class="panel-head">
       <h2 id="map-h">Models and their correspondences</h2>
-      <div class="chips" id="tagChips"></div>
+      <div class="ctrls">
+        <div class="seg" id="viewSeg" role="group" aria-label="Diagram"><button data-v="boxes" aria-pressed="true">Boxes</button><button data-v="chord" aria-pressed="false">Chord</button></div>
+        <div class="seg" id="scaleSeg" role="group" aria-label="Ribbon width" hidden><button data-s="lin" aria-pressed="true" title="Ribbon and arc widths proportional to the number of correspondences">Width: count</button><button data-s="log" aria-pressed="false" title="Logarithmic widths, so that small links (e.g. a few overlaps) stay visible">log</button></div>
+        <div class="chips" id="tagChips"></div>
+      </div>
     </div>
-    <p class="note">Each box is one model file with the instances it contains, by class. Arrows aggregate the stored correspondences between two
-      models (number = correspondences). Click a model to browse it.</p>
+    <p class="note" id="mapNote"></p>
+    <div class="clegend" id="chordLegend" hidden></div>
     <div class="scroll-x"><svg id="map" role="img" aria-label="Models of the initial state and the correspondences between them"></svg></div>
+    <p class="note" id="chordInfo" hidden aria-live="polite"></p>
+    <details class="ocldet" id="chordTableBox" hidden><summary>Correspondences per pair of models (table)</summary><div class="scroll-x"><table id="chordTable"></table></div></details>
   </section>
 
   <div class="main">
@@ -324,7 +360,21 @@ const POS = {};   // model -> [x, y, w, h]
   POS[0] = [520, 10, 200, 120]; POS[1] = [860, 10, 190, 120]; POS[13] = [210, 40, 170, 60];
 })();
 function shortFile(m) { return m === 13 ? 'UVL_MODEL' : F[m]; }
+// The map can be shown as boxes (default) or as a chord dependency diagram; the choice is remembered per viewer.
+let mapView = 'boxes', chordScale = 'lin';
+try { mapView = localStorage.getItem('karaceing.mapView') === 'chord' ? 'chord' : 'boxes'; chordScale = localStorage.getItem('karaceing.chordScale') === 'log' ? 'log' : 'lin'; } catch (e) { /* no storage */ }
+const NOTE = {
+  boxes: 'Each box is one model file with the instances it contains, by class. Arrows aggregate the stored correspondences between two models (number = correspondences). Click a model to browse it.',
+  chord: 'Chord dependency diagram: each arc is one model file, sized by the correspondences it takes part in; each ribbon is the set of stored correspondences from the left objects in one model to the right objects in another, coloured by the model of the left object, with the arrow at the right object. Hover an arc or ribbon for the numbers, click an arc to browse the model. The tag chips filter the correspondences.'
+};
 function drawMap() {
+  const chord = mapView === 'chord';
+  document.getElementById('mapNote').textContent = NOTE[mapView];
+  for (const id of ['scaleSeg', 'chordLegend', 'chordInfo', 'chordTableBox']) document.getElementById(id).hidden = !chord;
+  document.getElementById('map').classList.toggle('chord', chord);
+  if (chord) drawChord(); else drawBoxes();
+}
+function drawBoxes() {
   const svg = document.getElementById('map');
   const W = 10 + 11 * (NW + 10), H = 640;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', W); svg.setAttribute('height', H);
@@ -386,6 +436,7 @@ function drawMap() {
       `<text x="${x + 8}" y="${y + 57}" font-size="10.5" fill="var(--ink)" font-weight="600">${total.toLocaleString('en')} instances</text>` +
       lines.map((l, k) => `<text x="${x + 8}" y="${y + 71 + k * 12}" font-size="9.5" fill="var(--muted)" class="mono">${esc(l)}</text>`).join('') + `</g>`;
   }
+  svg.classList.remove('hovering');
   svg.innerHTML = s;
   svg.querySelectorAll('.node').forEach(g => {
     const go = () => { showModel(+g.dataset.m); document.getElementById('br-h').scrollIntoView({behavior: 'smooth', block: 'start'}); };
@@ -393,6 +444,127 @@ function drawMap() {
     g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } });
   });
 }
+
+// ---------------------------------------------------------------- chord dependency diagram of the models
+// (after https://observablehq.com/@d3/chord-dependency-diagram/2, layout and ribbon arrows written here without d3)
+const CORDER = [0, 1, 13, 2, 3, 4, 5, 6, 12, 11, 7, 8, 9, 10];       // models around the circle
+const CFAM = {0: 'prob', 1: 'prob', 13: 'prob', 2: 'prj', 3: 'cad', 4: 'cad', 5: 'cad', 6: 'cad', 12: 'cad', 11: 'bom', 7: 'elec', 8: 'sim', 9: 'th', 10: 'val'};
+const CFAMN = {prob: 'problem space (feature model, configurations, UVL literal)', prj: 'requirements', cad: 'CAD (DES, CRASH, KIN, AERO) and brake specification',
+  bom: 'BOM', elec: 'electrical design', sim: 'Simulink', th: 'thermodynamic model', val: 'test bench'};
+const flows = new Map();   // "a|b" (directed, model indices, LIT = 13) -> [n tag "", n overlap, n requirement]
+C.forEach(([a, b, t]) => {
+  const ma = a < 0 ? 13 : mOf(a), mb = b < 0 ? 13 : mOf(b);
+  if (ma === mb) return;
+  const k = ma + '|' + mb; if (!flows.has(k)) flows.set(k, [0, 0, 0]); flows.get(k)[t]++;
+});
+(function chordLegend() {
+  document.getElementById('chordLegend').innerHTML = Object.entries(CFAMN).map(([f, n]) => `<span><i style="background:var(--cf-${f})"></i>${esc(n)}</span>`).join('');
+})();
+const flowCount = (a, b) => { const v = flows.get(a + '|' + b); return v ? v.reduce((s, n, t) => s + (tagOn[t] ? n : 0), 0) : 0; };
+const flowText = (a, b) => { const v = flows.get(a + '|' + b); return v.map((n, t) => tagOn[t] && n ? `${n.toLocaleString('en')} ${TAGN[t]}` : null).filter(Boolean).join(', '); };
+function drawChord() {
+  const svg = document.getElementById('map');
+  const S = 920, cx = S / 2, cy = S / 2, R = 292, ARC = 16, HEAD = 11, PAD = 0.03;
+  svg.setAttribute('viewBox', `0 0 ${S} ${S}`); svg.setAttribute('width', S); svg.setAttribute('height', S);
+  const wv = n => n === 0 ? 0 : chordScale === 'log' ? Math.log2(1 + n) : n;
+  const ms = CORDER.filter(m => CORDER.some(o => o !== m && (flowCount(m, o) || flowCount(o, m))));
+  const pos = new Map(ms.map((m, k) => [m, k]));
+  const tot = new Map(ms.map(m => [m, ms.reduce((s, o) => s + (o === m ? 0 : wv(flowCount(m, o)) + wv(flowCount(o, m))), 0)]));
+  const sum = [...tot.values()].reduce((p, q) => p + q, 0);
+  const P = (a, r) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+  const f = x => x.toFixed(2);
+  if (!sum) { svg.classList.remove('hovering'); svg.innerHTML = `<text x="${cx}" y="${cy}" text-anchor="middle" fill="var(--muted)">No correspondences for the selected tags.</text>`; document.getElementById('chordTable').innerHTML = ''; return; }
+  const k = (2 * Math.PI - PAD * ms.length) / sum;
+  // groups and subgroups: partners clockwise-near the group come last, so that ribbons do not cross
+  const grp = new Map(), seg = new Map();   // seg "a|b|out" / "a|b|in" -> [a0, a1]
+  let a = 0;
+  for (const m of ms) {
+    const g0 = a;
+    const partners = ms.filter(o => o !== m).sort((p, q) => ((pos.get(q) - pos.get(m) + ms.length) % ms.length) - ((pos.get(p) - pos.get(m) + ms.length) % ms.length));
+    for (const o of partners) {
+      const vin = wv(flowCount(o, m)) * k, vout = wv(flowCount(m, o)) * k;
+      if (vin) { seg.set(o + '|' + m + '|in', [a, a + vin]); a += vin; }
+      if (vout) { seg.set(m + '|' + o + '|out', [a, a + vout]); a += vout; }
+    }
+    grp.set(m, [g0, a]); a += PAD;
+  }
+  const arcPath = (a0, a1, r0, r1) => {
+    const lg = a1 - a0 > Math.PI ? 1 : 0, [x0, y0] = P(a0, r1), [x1, y1] = P(a1, r1), [x2, y2] = P(a1, r0), [x3, y3] = P(a0, r0);
+    return `M${f(x0)} ${f(y0)}A${r1} ${r1} 0 ${lg} 1 ${f(x1)} ${f(y1)}L${f(x2)} ${f(y2)}A${r0} ${r0} 0 ${lg} 0 ${f(x3)} ${f(y3)}Z`;
+  };
+  const ribbon = ([s0, s1], [t0, t1]) => {
+    const r = R - 1, tr = r - HEAD, lg = s1 - s0 > Math.PI ? 1 : 0;
+    const [ax, ay] = P(s0, r), [bx, by] = P(s1, r), [c0x, c0y] = P(t0, tr), [tx, ty] = P((t0 + t1) / 2, r), [c1x, c1y] = P(t1, tr);
+    return `M${f(ax)} ${f(ay)}A${r} ${r} 0 ${lg} 1 ${f(bx)} ${f(by)}Q${cx} ${cy} ${f(c0x)} ${f(c0y)}L${f(tx)} ${f(ty)}L${f(c1x)} ${f(c1y)}Q${cx} ${cy} ${f(ax)} ${f(ay)}Z`;
+  };
+  let s = '<g class="ribs">';
+  const rows = [];
+  for (const m of ms) for (const o of ms) {
+    const n = flowCount(m, o); if (!n || m === o) continue;
+    rows.push([m, o, n]);
+    s += `<path class="rib" data-a="${m}" data-b="${o}" d="${ribbon(seg.get(m + '|' + o + '|out'), seg.get(m + '|' + o + '|in'))}" fill="var(--cf-${CFAM[m]})" fill-opacity="0.72">` +
+      `<title>${esc(shortFile(m))} → ${esc(shortFile(o))}: ${n.toLocaleString('en')} (${esc(flowText(m, o))})</title></path>`;
+  }
+  s += '</g>';
+  for (const m of ms) {
+    const [g0, g1] = grp.get(m), mid = (g0 + g1) / 2;
+    const out = ms.reduce((t, o) => t + flowCount(m, o), 0), inn = ms.reduce((t, o) => t + flowCount(o, m), 0);
+    const deg = mid * 180 / Math.PI - 90, flip = mid > Math.PI;
+    s += `<g class="cg" data-m="${m}" ${m === 13 ? '' : `tabindex="0" role="button" aria-label="Browse ${esc(F[m])}"`}>` +
+      `<path d="${arcPath(g0, g1, R, R + ARC)}" fill="var(--cf-${CFAM[m]})"><title>${esc(shortFile(m))}: ${out.toLocaleString('en')} as left object, ${inn.toLocaleString('en')} as right object</title></path>` +
+      `<text transform="rotate(${f(deg)} ${cx} ${cy}) translate(${cx + R + ARC + 6} ${cy})${flip ? ' rotate(180)' : ''}" text-anchor="${flip ? 'end' : 'start'}" dominant-baseline="middle" font-size="12" fill="var(--ink)" class="mono">${esc(shortFile(m))}</text></g>`;
+  }
+  svg.classList.remove('hovering');
+  svg.innerHTML = s;
+  // hover: an arc shows only its ribbons, a ribbon only itself; the line below the diagram gives the numbers
+  const info = document.getElementById('chordInfo');
+  const ribs = [...svg.querySelectorAll('path.rib')], cgs = [...svg.querySelectorAll('.cg')];
+  const idle = 'Hover an arc or a ribbon for the numbers.';
+  info.textContent = idle;
+  const showM = m => {
+    if (m === null) { svg.classList.remove('hovering'); ribs.forEach(r => r.classList.remove('on')); cgs.forEach(g => g.classList.remove('on')); info.textContent = idle; return; }
+    svg.classList.add('hovering');
+    const ends = new Set([m]);
+    ribs.forEach(r => { const on = +r.dataset.a === m || +r.dataset.b === m; r.classList.toggle('on', on); if (on) { ends.add(+r.dataset.a); ends.add(+r.dataset.b); } });
+    cgs.forEach(g => g.classList.toggle('on', ends.has(+g.dataset.m)));
+    const outs = ms.filter(o => o !== m && flowCount(m, o)).map(o => `${shortFile(o)} ${flowCount(m, o).toLocaleString('en')}`);
+    const ins = ms.filter(o => o !== m && flowCount(o, m)).map(o => `${shortFile(o)} ${flowCount(o, m).toLocaleString('en')}`);
+    info.textContent = `${shortFile(m)} → ${outs.join(', ') || 'none'}   ·   ← ${ins.join(', ') || 'none'}`;
+  };
+  const showR = r => {
+    svg.classList.add('hovering');
+    ribs.forEach(x => x.classList.toggle('on', x === r));
+    const a2 = +r.dataset.a, b2 = +r.dataset.b;
+    cgs.forEach(g => g.classList.toggle('on', +g.dataset.m === a2 || +g.dataset.m === b2));
+    info.textContent = `${shortFile(a2)} → ${shortFile(b2)}: ${flowCount(a2, b2).toLocaleString('en')} correspondences (${flowText(a2, b2)})`;
+  };
+  ribs.forEach(r => { r.addEventListener('mouseenter', () => showR(r)); r.addEventListener('mouseleave', () => showM(null)); });
+  cgs.forEach(g => {
+    const m = +g.dataset.m;
+    g.addEventListener('mouseenter', () => showM(m)); g.addEventListener('mouseleave', () => showM(null));
+    g.addEventListener('focus', () => showM(m)); g.addEventListener('blur', () => showM(null));
+    if (m === 13) return;
+    const go = () => { showModel(m); document.getElementById('br-h').scrollIntoView({behavior: 'smooth', block: 'start'}); };
+    g.addEventListener('click', go);
+    g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } });
+  });
+  // table view of the same numbers
+  rows.sort((p, q) => q[2] - p[2]);
+  document.getElementById('chordTable').innerHTML = '<thead><tr><th>Left objects in</th><th>Right objects in</th><th>Correspondences</th>' +
+    [0, 1, 2].filter(t => tagOn[t]).map(t => `<th>${esc(TAGN[t])}</th>`).join('') + '</tr></thead><tbody>' +
+    rows.map(([m, o, n]) => `<tr><td class="mono">${esc(shortFile(m))}</td><td class="mono">${esc(shortFile(o))}</td><td class="n">${n.toLocaleString('en')}</td>` +
+      [0, 1, 2].filter(t => tagOn[t]).map(t => `<td class="n">${flows.get(m + '|' + o)[t].toLocaleString('en')}</td>`).join('') + '</tr>').join('') + '</tbody>';
+}
+(function viewControls() {
+  const seg = (id, attr, cur, set) => {
+    const el = document.getElementById(id);
+    const sync = () => el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset[attr] === cur()));
+    el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { set(b.dataset[attr]); sync(); drawMap(); }));
+    sync();
+  };
+  seg('viewSeg', 'v', () => mapView, v => { mapView = v; try { localStorage.setItem('karaceing.mapView', v); } catch (e) { /* no storage */ } });
+  seg('scaleSeg', 's', () => chordScale, v => { chordScale = v; try { localStorage.setItem('karaceing.chordScale', v); } catch (e) { /* no storage */ } });
+})();
 /** Containment inside a model: elbow lines from each container to its contained instances (rows: {d, cy, tx}). */
 function treeLines(rows) {
   const last = []; let out = '';

@@ -17,7 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
  * Scenario 5: a constraint is removed from the variability model of one domain (concrete instances 5.1-A to 5.1-G).
  * Expected: configurations that were invalid because of the constraint become valid.
  *
- * <p>The constraints are VitruvOCL invariants in the constraint store of the VSUM ({@link ConstraintStore}). Each test
+ * <p>The constraints are part of the UVL model (since 2026-11-23); their VitruvOCL invariants are in the constraint store
+ * of the VSUM, which the constraint CPRs generate again when a constraint is removed ({@link ConstraintStore#remove}). Each test
  * derives the product variant the scenario talks about (a configuration change), checks that the constraint rejects
  * it, removes the constraint from the store and checks again: the violation disappears. Other rules may still reject
  * the variant; the tests show which. Constraints with a value comparison (5.1-E, 5.1-F, 5.1-G) are checked for their

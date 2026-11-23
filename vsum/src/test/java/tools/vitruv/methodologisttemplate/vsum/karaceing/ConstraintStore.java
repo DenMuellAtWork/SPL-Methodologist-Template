@@ -9,20 +9,41 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import UVLPackage.BinaryConst;
+import UVLPackage.Constant;
+import UVLPackage.Constraint;
+import UVLPackage.Constraints;
+import UVLPackage.Feature;
+import UVLPackage.Formula;
+import UVLPackage.Negation;
+import UVLPackage.Predicate;
+import UVLPackage.Reference;
+import UVLPackage.Term;
+import UVLPackage.TermReference;
+import UVLPackage.UVLModel;
+import UVLPackage.uvlFactory;
+import tools.vitruv.methodologisttemplate.consistency.UVLConstraintsToVitruvOCL;
+import tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngUtil;
+
 /**
- * The constraint store of one VSUM: copies of the VitruvOCL files of the feature model ({@code feature_tree.ocl},
- * {@code feature_constraints.ocl}) in the storage folder of the VSUM ({@code <storage>/constraints}). The cross-tree
- * constraints cannot be stored in the UVL model (see KARACEING.md), so this file is where scenarios 2 and 5 add and
- * remove constraints; {@link FeatureModelConstraints#check} evaluates the store.
+ * The constraint store of one VSUM: the VitruvOCL files of the feature model ({@code feature_tree.ocl},
+ * {@code feature_constraints.ocl}) in the storage folder of the VSUM ({@code <storage>/constraints}); the files of the
+ * consistency module are copied there when the VSUM is opened. {@link FeatureModelConstraints#check} evaluates the store.
+ *
+ * <p>Since 2026-11-23 the cross-tree constraints are part of the UVL model ({@code UVLModel.constraints}). Scenarios 2
+ * and 5 therefore add and remove constraints as changes of the UVL model ({@link #add}, {@link #remove}): the constraint
+ * CPRs ({@code karaceing/constraints/FeatureConstraintsToVOCL.reactions}) generate {@code feature_constraints.ocl} again
+ * from the model (UVLConstraintsToVitruvOCL), and this class checks that they did.
  *
  * <p>New constraints are given in the constraint syntax of the role models ({@code prj.Hydrogen => des.SidePodMounting},
- * {@code !}, {@code &}, {@code |}, {@code =>}, {@code <=>}, parentheses, {@code X == 200}) and translated like
- * {@code karaceing-generator/oclgen.py} does: a feature reference means "the feature is selected in the configuration";
- * of a value comparison of a typed feature only the presence part is checked (configurations store no values).
+ * {@code !}, {@code &}, {@code |}, {@code =>}, {@code <=>}, parentheses, {@code X == 200}) and built as UVL formula
+ * elements. In the invariants, a feature reference means "the feature is selected in the configuration"; of a value
+ * comparison of a typed feature only the presence part is checked (configurations store no values).
  */
 public final class ConstraintStore {
 
@@ -32,6 +53,8 @@ public final class ConstraintStore {
 
     private final Path folder;
     private final List<Change> changes = new ArrayList<>();
+    /** Changes the UVL model of the VSUM through a view and commits (set by the test base once the VSUM is open). */
+    private Consumer<Consumer<UVLModel>> featureModelChanger;
 
     private ConstraintStore(Path folder) {
         this.folder = folder;
@@ -51,6 +74,11 @@ public final class ConstraintStore {
         return new ConstraintStore(folder);
     }
 
+    /** Connects the store to the VSUM: constraints are added and removed through this change of the UVL model. */
+    public void attach(Consumer<Consumer<UVLModel>> changer) {
+        this.featureModelChanger = changer;
+    }
+
     public List<Path> files() {
         return FeatureModelConstraints.FILES.stream().map(f -> folder.resolve(f.getFileName())).toList();
     }
@@ -63,45 +91,73 @@ public final class ConstraintStore {
         return folder.resolve(FeatureModelConstraints.FEATURE_CONSTRAINTS.getFileName());
     }
 
-    /** Adds a cross-tree constraint (constraint syntax of the role models) as invariant {@code id}; returns its OCL#. */
+    /**
+     * Adds a cross-tree constraint (constraint syntax of the role models) named {@code id} to the UVL model of the VSUM
+     * and checks that the constraint CPRs generated its invariant; returns the invariant (OCL#).
+     */
     public String add(String id, String source, String constraint) {
         Translation t = translate(constraint);
-        StringBuilder block = new StringBuilder();
-        block.append("-- ").append(id).append(" (").append(source).append("): ").append(constraint).append('\n');
-        if (!t.valueParts.isEmpty()) {
-            block.append("-- Value comparison not checkable on configurations (no values): ").append(String.join("; ", t.valueParts))
-                    .append(". Only the presence part is checked.\n");
+        requireAttached();
+        featureModelChanger.accept(model -> {
+            Constraints constraints = model.getConstraints();
+            if (constraints == null) {
+                constraints = uvlFactory.eINSTANCE.createConstraints();
+                model.setConstraints(constraints);
+            }
+            if (constraints.getConstraint().stream().anyMatch(c -> id.equals(c.getName()))) {
+                throw new AssertionError("constraint " + id + " is already in the UVL model");
+            }
+            Constraint c = uvlFactory.eINSTANCE.createConstraint();
+            c.setName(id);
+            c.setFormula(FormulaBuilder.build(constraint, model));
+            constraints.getConstraint().add(c);
+        });
+        String ocl = invariant(id);
+        if (ocl == null) {
+            throw new AssertionError("the constraint CPRs did not generate the invariant " + id + " in " + crossTree());
         }
-        String ocl = "context configurationPackage::Configuration inv " + id + ":\n"
-                + "    @severity CRITICAL\n"
-                + "    @message \"Configuration {self.name} violates " + id + ": " + unqualified(constraint) + (t.valueParts.isEmpty() ? "" : " (presence part)") + "\"\n"
-                + "    " + t.ocl + "\n";
-        block.append(ocl);
-        String content = read(crossTree());
-        int footer = content.indexOf("-- -----");
-        content = footer < 0 ? content + "\n" + block + "\n" : content.substring(0, footer) + block + "\n" + content.substring(footer);
-        write(crossTree(), content);
-        changes.add(new Change("added", id, source, constraint, ocl.strip(), List.copyOf(t.features), List.copyOf(t.valueParts)));
+        changes.add(new Change("added", id, source, constraint, ocl, List.copyOf(t.features), List.copyOf(t.valueParts)));
         return ocl;
     }
 
-    /** Removes the invariant {@code id} (with its comment lines) from the store; returns the removed block. */
+    /**
+     * Removes the constraint {@code id} from the UVL model of the VSUM and checks that the constraint CPRs removed its
+     * invariant; returns the removed invariant (OCL#).
+     */
     public String remove(String id) {
-        String content = read(crossTree());
-        Matcher m = Pattern.compile("(?m)^-- " + Pattern.quote(id) + " \\(([^)]*)\\): (.*)\\n(?:--.*\\n)*context [^\\n]* inv " + Pattern.quote(id)
-                + ":\\n(?:[^\\n]+\\n)*\\n?").matcher(content);
-        if (!m.find()) {
-            throw new AssertionError("constraint " + id + " is not in the store");
+        requireAttached();
+        String ocl = invariant(id);
+        String[] removed = new String[1];
+        featureModelChanger.accept(model -> {
+            Constraint c = model.getConstraints() == null ? null
+                    : model.getConstraints().getConstraint().stream().filter(x -> id.equals(x.getName())).findFirst().orElse(null);
+            if (c == null) {
+                throw new AssertionError("constraint " + id + " is not in the UVL model");
+            }
+            removed[0] = UVLConstraintsToVitruvOCL.uvlText(c.getFormula());
+            model.getConstraints().getConstraint().remove(c);
+        });
+        if (invariant(id) != null) {
+            throw new AssertionError("the constraint CPRs did not remove the invariant " + id + " from " + crossTree());
         }
-        String block = m.group();
-        String constraint = m.group(2);
-        content = content.substring(0, m.start()) + content.substring(m.end());
-        content = content.replaceAll("(?m)^--   " + Pattern.quote(id) + ": .*\\n", "");     // value-comparison footer
-        write(crossTree(), content);
-        Translation t = translate(constraint);
-        String ocl = block.substring(block.indexOf("context ")).strip();
-        changes.add(new Change("removed", id, m.group(1), constraint, ocl, List.copyOf(t.features), List.copyOf(t.valueParts)));
-        return block;
+        Translation t = translate(removed[0]);
+        Matcher source = Pattern.compile("(?m)^-- " + Pattern.quote(id) + " \\(([^)]*)\\):").matcher(ocl == null ? "" : ocl);
+        changes.add(new Change("removed", id, source.find() ? source.group(1) : "UVL model", removed[0], ocl == null ? "" : ocl.substring(ocl.indexOf("context ")).strip(),
+                List.copyOf(t.features), List.copyOf(t.valueParts)));
+        return ocl;
+    }
+
+    /** The block of the invariant {@code id} (comment lines and invariant) in feature_constraints.ocl, or null. */
+    private String invariant(String id) {
+        Matcher m = Pattern.compile("(?m)^-- " + Pattern.quote(id) + " \\([^)]*\\): .*\\n(?:--.*\\n)*context [^\\n]* inv " + Pattern.quote(id)
+                + ":\\n(?:[^\\n]+\\n)*").matcher(read(crossTree()));
+        return m.find() ? m.group() : null;
+    }
+
+    private void requireAttached() {
+        if (featureModelChanger == null) {
+            throw new IllegalStateException("the constraint store is not attached to a VSUM (KARaceIngTestBase.openInitialState)");
+        }
     }
 
     /** The invariant names in the store (tree structure and cross-tree constraints). */
@@ -216,6 +272,133 @@ public final class ConstraintStore {
                 values.add(tok + " " + op + " " + value);
             }
             return "self.feature.exists(f | f.name == \"" + feature + "\" and f.isSelected)";
+        }
+    }
+
+    /** Builds the UVL formula elements of a constraint in the syntax of the role models (features looked up by name). */
+    private static final class FormulaBuilder {
+        final List<String> t;
+        final UVLModel model;
+        int i;
+
+        private FormulaBuilder(List<String> tokens, UVLModel model) {
+            this.t = tokens;
+            this.model = model;
+        }
+
+        static Formula build(String constraint, UVLModel model) {
+            List<String> tokens = new ArrayList<>();
+            Matcher m = TOKEN.matcher(constraint);
+            int pos = 0;
+            while (pos < constraint.length() && m.find(pos) && m.start() == pos) {
+                tokens.add(m.group(1));
+                pos = m.end();
+            }
+            FormulaBuilder b = new FormulaBuilder(tokens, model);
+            Formula f = b.iff();
+            if (b.i != tokens.size() || !constraint.substring(pos).isBlank()) {
+                throw new IllegalArgumentException("cannot parse '" + constraint + "'");
+            }
+            return f;
+        }
+
+        String peek() {
+            return i < t.size() ? t.get(i) : "";
+        }
+
+        Formula binary(UVLPackage.LogicalOperator op, Formula a, Formula b) {
+            BinaryConst c = uvlFactory.eINSTANCE.createBinaryConst();
+            c.setHas(op);
+            c.getConnects().add(a);
+            c.getConnects().add(b);
+            return c;
+        }
+
+        Formula iff() {
+            Formula a = imp();
+            while (peek().equals("<=>")) {
+                i++;
+                a = binary(uvlFactory.eINSTANCE.createEquivalence(), a, imp());
+            }
+            return a;
+        }
+
+        Formula imp() {
+            Formula a = or();
+            if (peek().equals("=>")) {
+                i++;
+                a = binary(uvlFactory.eINSTANCE.createImplication(), a, imp());
+            }
+            return a;
+        }
+
+        Formula or() {
+            Formula a = and();
+            while (peek().equals("|")) {
+                i++;
+                a = binary(uvlFactory.eINSTANCE.createLogicalOr(), a, and());
+            }
+            return a;
+        }
+
+        Formula and() {
+            Formula a = not();
+            while (peek().equals("&")) {
+                i++;
+                a = binary(uvlFactory.eINSTANCE.createAnd(), a, not());
+            }
+            return a;
+        }
+
+        Formula not() {
+            if (peek().equals("!")) {
+                i++;
+                Negation n = uvlFactory.eINSTANCE.createNegation();
+                n.setFormula(not());
+                return n;
+            }
+            return atom();
+        }
+
+        Formula atom() {
+            String tok = t.get(i++);
+            if (tok.equals("(")) {
+                Formula a = iff();
+                i++; // ')'
+                return a;
+            }
+            Feature feature = feature(tok);
+            if (Set.of("==", "!=", ">=", "<=", "<", ">").contains(peek())) {
+                String op = t.get(i++);
+                Predicate p = uvlFactory.eINSTANCE.createPredicate();
+                p.setHas(switch (op) {
+                case "==" -> uvlFactory.eINSTANCE.createEquals();
+                case "!=" -> uvlFactory.eINSTANCE.createUnequals();
+                case ">" -> uvlFactory.eINSTANCE.createGreather();
+                case "<" -> uvlFactory.eINSTANCE.createLesser();
+                case ">=" -> uvlFactory.eINSTANCE.createGreatherEquals();
+                default -> uvlFactory.eINSTANCE.createLesserEquals();
+                });
+                TermReference left = uvlFactory.eINSTANCE.createTermReference();
+                left.setFeature(feature);
+                Constant right = uvlFactory.eINSTANCE.createConstant();
+                right.setValue(Double.parseDouble(t.get(i++)));
+                p.getConnects().add(left);
+                p.getConnects().add((Term) right);
+                return p;
+            }
+            Reference r = uvlFactory.eINSTANCE.createReference();
+            r.setFeature(feature);
+            return r;
+        }
+
+        Feature feature(String token) {
+            String name = token.contains(".") ? token.substring(token.indexOf('.') + 1) : token;
+            Feature f = KARaceIngUtil.findFeature(model, name);
+            if (f == null) {
+                throw new AssertionError("feature " + name + " of the constraint is not in the feature model");
+            }
+            return f;
         }
     }
 

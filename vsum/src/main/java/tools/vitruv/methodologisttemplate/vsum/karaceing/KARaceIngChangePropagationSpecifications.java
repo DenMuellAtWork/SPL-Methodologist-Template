@@ -16,8 +16,9 @@ public final class KARaceIngChangePropagationSpecifications {
     /**
      * The complete set used by the scenario tests: Feature CPRs per stakeholder role (combined root +
      * feature reactions), feature removal, solution space to problem space, overlap propagation between the
-     * domains and ConfigCPRs (feature2config from the template plus the removal of features from the
-     * configurations).
+     * domains, ConfigCPRs (feature2config from the template plus the removal of features from the
+     * configurations) and the constraint CPRs (uvl2uvl of the template plus featureConstraintsToVOCL: constraints of
+     * removed features are deleted, the VitruvOCL invariants are generated again when constraints change).
      */
     public static List<ChangePropagationSpecification> all() {
         return List.of(
@@ -83,7 +84,7 @@ public final class KARaceIngChangePropagationSpecifications {
             new mir.reactions.overlapBrakesystemToSimulink.OverlapBrakesystemToSimulinkChangePropagationSpecification(),
             new mir.reactions.overlapBrakesystemToBom.OverlapBrakesystemToBomChangePropagationSpecification(),
             new mir.reactions.configCPRsKARaceIng.ConfigCPRsKARaceIngChangePropagationSpecification(),
-            new mir.reactions.uvl2uvl.Uvl2uvlChangePropagationSpecification()
+            new mir.reactions.uvlToUvlKARaceIng.UvlToUvlKARaceIngChangePropagationSpecification()
         );
     }
 }

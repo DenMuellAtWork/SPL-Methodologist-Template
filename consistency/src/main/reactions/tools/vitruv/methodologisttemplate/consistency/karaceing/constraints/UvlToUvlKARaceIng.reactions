@@ -1,0 +1,14 @@
+import "http://vitruv.tools/methodologisttemplate/uvl" as uvl
+
+// Vitruvius allows only one change propagation specification per pair of metamodels (uvl -> uvl), so the
+// correspondence of the UVL model of the template (uvl2uvl) and the constraint CPRs (featureConstraintsToVOCL)
+// are combined here.
+
+reactions: uvlToUvlKARaceIng
+in reaction to changes in uvl
+execute actions in uvl
+
+
+import uvl2uvl using qualified names
+
+import featureConstraintsToVOCL using qualified names

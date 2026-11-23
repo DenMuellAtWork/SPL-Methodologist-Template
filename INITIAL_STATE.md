@@ -65,7 +65,8 @@ VSUM. No reaction runs while it is loaded.
 correspondences at start-up. That is not a VSUM artefact, and it hides the initial state behind test code.
 
 **P3 – The provided metamodels are used as they are.**
-- `UVL.ecore` is unchanged. `configurationsMM.ecore` only has `Configuration.name` and the back-reference
+- `UVL.ecore` is unchanged except for the extension of 2026-11-23 that lets it store the cross-tree constraints
+  (`docs/UVL_CONSTRAINTS_TO_OCL.md`). `configurationsMM.ecore` only has `Configuration.name` and the back-reference
   `Feature.configuration` (opposite of the containment `Configuration.feature`, not stored in the file) added
   (2026-10-27), so that the configurations can be referred to by the name of their car.
 - `cad.ecore` only has `Object` renamed to `DocumentObject` (approved). The name `Object` clashes with
@@ -165,14 +166,14 @@ the pins of the electrical devices. So a scenario test sees only the differences
 
 ## 3. Feature model and configurations
 
-### 3.1 `karaceing.uvl` (`UVL.ecore`, unchanged)
+### 3.1 `karaceing.uvl` (`UVL.ecore`, extended 2026-11-23 for constraints)
 
 | Content | Count |
 |---|---|
 | Features | 259 (258 role features + the composition root `KARaceIngSPL`) |
 | Groups | 62 `Mandatory`, 47 `Optional`, 18 `Alternative` |
 | Typed features (`Feature.attribute` = `Integer`) | 7 (e.g. `MaxVehicleMass`, `ScatterShieldMinThickness`) |
-| Cross-tree constraints | 0 stored (113 in the role models, see 7.1) |
+| Cross-tree constraints | 113 stored as `Constraint` elements `C001` ... `C113` (since 2026-11-23, see 7.1) |
 
 **Structure:**
 - `UVLModel.tree.root` is a `Mandatory` group with the single feature `KARaceIngSPL`.
@@ -225,7 +226,7 @@ Putting all nine domain roots into one group would hide all but the first.
 | – | `brakesystem.ecore` | `des.brakesystem` | 10 | brake specification: discs, calipers with pads, ABS sensors, hose |
 
 \* All model elements including the root and contained value objects. All 13 models together have
-5,139 elements, which is the number of lines in `vsum/uuid.uuid`. The report scenarios added 179 of them
+5,139 elements before the constraints were added (5,801 with the 662 elements of the constraints), which is the number of lines in `vsum/uuid.uuid`. The report scenarios added 179 of them
 (section 6a).
 
 The model root of each role is named after the role (`DES`, `ELEC`, …). Its container class is the
@@ -592,17 +593,19 @@ itself (R10). Steps of the report on these artefacts are documented in `REPORT_S
 
 ## 7. What is deliberately not in the initial state
 
-1. **Cross-tree constraints.** The provided UVL metamodel has constraint classes, but it cannot store a
-   real constraint:
-   - `Reference` / `TermReference` cannot point to a `Feature`;
-   - `Constant` has no value;
-   - `Negation` / `ParenthesisConst` have no operand;
-   - the operands of `BinaryConst` / `Predicate` are non-containment.
+1. **Cross-tree constraints (no longer missing since 2026-11-23).** The provided UVL metamodel had constraint
+   classes, but it could not store a real constraint:
+   - `Reference` / `TermReference` could not point to a `Feature`;
+   - `Constant` had no value;
+   - `Negation` / `ParenthesisConst` had no operand;
+   - the operands of `Predicate` were non-containment.
 
-   The 113 constraints are therefore used only to check the configurations during generation and to
-   derive the overlaps (5.2). They are checked on the configurations of the VSUM with VitruvOCL
-   (`feature_constraints.ocl`, generated; together with the tree structure in `feature_tree.ocl`, see
-   `VITRUVOCL.md`); the initial state satisfies all of them.
+   After the extension of `UVL.ecore` (`docs/UVL_CONSTRAINTS_TO_OCL.md`), `initstate.py` writes the 113 constraints
+   into `karaceing.uvl` (`uvlconstraints.py`; for the existing initial state `addconstraints.py` added them, which added
+   662 elements and their UUIDs). They are also used to check the configurations during generation and to derive the
+   overlaps (5.2), and they are checked on the configurations of the VSUM with VitruvOCL (`feature_constraints.ocl`,
+   generated from the UVL model; together with the tree structure in `feature_tree.ocl`, see `VITRUVOCL.md`); the
+   initial state satisfies all of them.
 2. **Feature values per car.** Configuration features have only `name` and `isSelected`. The value
    of a typed feature is stored in the artefact (CAD sketch constraint, thermal `temperatureResistance`)
    with one value, the first car's.
@@ -614,7 +617,7 @@ itself (R10). Steps of the report on these artefacts are documented in `REPORT_S
 ## 8. Persistence details and checks
 
 **`vsum/models.models`** lists the 13 model URIs. **`vsum/uuid.uuid`** has one line
-`ord__<id>|<model URI>#/0/<path>` per element (5,139 lines):
+`ord__<id>|<model URI>#/0/<path>` per element (5,801 lines, 662 of them for the constraints):
 - the ids are deterministic (hash of the hierarchical id), so regenerating produces the same ids;
 - Vitruvius stores absolute URIs in both files, so they contain the placeholder
   `file:/KARACEING_INITIAL_STATE`.
@@ -630,7 +633,7 @@ in its `@BeforeEach loadInitialState(...)`.
   - all three configurations are valid against groups and constraints.
 - after generation:
   - all 2,712 distinct correspondence hrefs resolve to an element;
-  - all 5,139 uuid entries resolve and are unique;
+  - all 5,801 uuid entries are unique, and all 1,057 entries of `karaceing.uvl` resolve to its 1,057 elements (checked after adding the constraints);
   - regenerating yields identical model and correspondence files.
 - in the VSUM: `InitialStateTest` checks that all models are loaded, that every feature is realised in
   its role's model, the configuration links, the overlaps and requirement traces, and the car

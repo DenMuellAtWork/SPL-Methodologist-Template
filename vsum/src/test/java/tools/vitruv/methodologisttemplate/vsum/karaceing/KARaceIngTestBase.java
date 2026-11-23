@@ -86,6 +86,8 @@ public abstract class KARaceIngTestBase {
             notifications.add(message);
             notificationsOfPropagation.add(message);
         });
+        // scenarios 2 and 5 add and remove constraints as changes of the UVL model (constraint CPRs regenerate the store)
+        constraintStore.attach(this::changeFeatureModel);
         if (snapshotsEnabled()) {
             vsum.addChangePropagationListener(new ChangePropagationListener() {
                 @Override
@@ -155,8 +157,8 @@ public abstract class KARaceIngTestBase {
     }
 
     /**
-     * The constraint store of this VSUM: the VitruvOCL files of the feature model, copied into the storage folder
-     * (scenarios 2 and 5 add and remove cross-tree constraints there).
+     * The constraint store of this VSUM: the VitruvOCL files of the feature model in the storage folder. Scenarios 2 and
+     * 5 add and remove cross-tree constraints in the UVL model; the constraint CPRs generate the store again.
      */
     protected ConstraintStore constraintStore;
 
