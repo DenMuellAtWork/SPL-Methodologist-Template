@@ -69,7 +69,7 @@ import tools.vitruv.methodologisttemplate.model.thermal.ThermalComponent;
 public class ReportScenarioTest extends KARaceIngTestBase {
 
     @BeforeEach
-    void loadInitialState(@TempDir Path storageFolder) {
+    public void loadInitialState(@TempDir Path storageFolder) {
         // initial state of the product line: the persisted VSUM in src/test/resources/initialstate
         openInitialState(storageFolder);
     }

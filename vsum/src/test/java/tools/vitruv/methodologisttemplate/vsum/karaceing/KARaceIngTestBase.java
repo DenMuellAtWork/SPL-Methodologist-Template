@@ -64,8 +64,8 @@ public abstract class KARaceIngTestBase {
      */
     public static final String SNAPSHOT_PROPERTY = "karaceing.snapshotDir";
 
-    protected TestUserInteraction userInteraction;
-    protected InternalVirtualModel vsum;
+    public TestUserInteraction userInteraction;
+    public InternalVirtualModel vsum;
     private Path storageFolder;
     private final List<String> propagationLog = new ArrayList<>();
     private java.util.Map<String, String> correspondencesBefore;
@@ -119,7 +119,7 @@ public abstract class KARaceIngTestBase {
             "LibraryLinkReference");
 
     /** Artefacts of the solution-space models that do not correspond to a feature (tag ""); the rule says: none. */
-    protected List<String> artefactsWithoutFeature() {
+    public List<String> artefactsWithoutFeature() {
         List<String> without = new ArrayList<>();
         for (String file : InitialStateLoader.MODEL_FILES) {
             if (file.equals("karaceing.uvl") || file.equals("karaceing.config")) {
@@ -151,7 +151,7 @@ public abstract class KARaceIngTestBase {
      * Checks the configurations of the VSUM against the feature model with VitruvOCL (tree structure and cross-tree
      * constraints, see {@link FeatureModelConstraints}).
      */
-    protected FeatureModelConstraints.Report checkConfigurations() {
+    public FeatureModelConstraints.Report checkConfigurations() {
         lastConfigurationCheck = FeatureModelConstraints.check(vsum, constraintStore.files());
         return lastConfigurationCheck;
     }
@@ -178,7 +178,7 @@ public abstract class KARaceIngTestBase {
     }
 
     @AfterEach
-    void disposeVsum(TestInfo testInfo) {
+    public void disposeVsum(TestInfo testInfo) {
         if (vsum != null) {
             // the rule must hold after every evolution step: every artefact corresponds to a feature
             List<String> without = artefactsWithoutFeature();
@@ -453,7 +453,7 @@ public abstract class KARaceIngTestBase {
                 .respondWithChoiceMatching(choice -> choice.startsWith(choicePrefix));
     }
 
-    protected void answerRemainingDialogsWithDefaults() {
+    public void answerRemainingDialogsWithDefaults() {
         // every artefact corresponds to a feature: a new artefact gets the features of the element it overlaps
         // with, otherwise the feature of its containing element
         answerAlwaysStartingWith("Features of the overlapping element", "[FCPR] The new", "It overlaps with");

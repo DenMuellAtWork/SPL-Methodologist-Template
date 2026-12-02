@@ -183,7 +183,7 @@ public final class InitialStateLoader {
         return null;
     }
 
-    static String nameOf(EObject object) {
+    public static String nameOf(EObject object) {
         for (String attribute : List.of("name", "id", "instanceName")) {
             EStructuralFeature feature = object.eClass().getEStructuralFeature(attribute);
             if (feature != null && object.eGet(feature) instanceof String value) {

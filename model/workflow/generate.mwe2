@@ -10,6 +10,12 @@ Workflow {
     bean = StandaloneSetup {
         scanClassPath = true
         platformUri = workspaceRoot
+        // map this project explicitly: the scan does not register model/.project when a sub folder contains another
+        // .project (src/main/ecore/.project, copied to target/classes by the build)
+        projectMapping = {
+            projectName = "tools.vitruv.methodologisttemplate.model"
+            path = workspaceRoot
+        }
     }
 
     component = EcoreGenerator {
