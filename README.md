@@ -2,6 +2,34 @@
 
 This project is a template for the methodologists who are creating a V-SUM.
 
+## Parallel Change Experiment
+
+The scenario pairs R1 + R7, R2 + R3 and R6 + R9 of `ReportScenarioTest` are recorded and then applied in parallel
+(code in `vsum/src/test/java/tools/vitruv/methodologisttemplate/vsum/karaceing/experiment/`).
+
+**Without Transaction Manager** (`RunParallel`):
+
+```bash
+./mvnw -pl vsum -am test -Dtest='RunParallel' -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+**With Transaction Manager** (`RunParallelWithTransactionManager`):
+
+```bash
+./mvnw -pl vsum -am test -Dtest='RunParallelWithTransactionManager' -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+A single pair can be run with e.g. `-Dtest='RunParallel#r1AndR7'`.
+
+The Transaction Manager is not on Maven Central. Install it once into the local Maven repository before running the
+second test:
+
+```bash
+git clone -b implement-transactions https://github.com/vitruv-tools/Transaction-Manager.git
+cd Transaction-Manager
+./mvnw -pl management -am install -Dmaven.test.skip=true -Dvitruv.version=4.0.0
+```
+
 ## Getting Started
 
 The Methodologist Template can be executed using the Maven build system. The project comes with a maven wrapper, so you can run it without installing Maven.

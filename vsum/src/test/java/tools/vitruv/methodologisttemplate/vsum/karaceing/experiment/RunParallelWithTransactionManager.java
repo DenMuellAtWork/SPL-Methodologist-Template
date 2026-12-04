@@ -3,6 +3,7 @@ package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ConflictDetection.printConflicts;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.applyWithTransactionManager;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.record;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.printTimeComparison;
 
 import java.nio.file.Path;
 
@@ -17,32 +18,43 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionM
  * once with two threads, to compare the times. See {@link TransactionManagerIntegration}.
  *
  * Run with
- * ./mvnw -o -pl vsum -am test -Dtest=ParallelScenarioTestWithTransactionManager -Dsurefire.failIfNoSpecifiedTests=false
+ * ./mvnw -o -pl vsum -am test -Dtest=RunParallelWithTransactionManager -Dsurefire.failIfNoSpecifiedTests=false
  */
-public class ParallelScenarioTestWithTransactionManager {
+public class RunParallelWithTransactionManager {
 
+    /** R1 (vented brake disc) and R7 (wear tracking): both change FrontBrakeDisk of the brake specification. */
     @Test
     void r1AndR7(@TempDir Path vsumFolder) throws Exception {
         run(vsumFolder, "R1", "R7");
     }
 
+    /** R2 (two-piece caliper) and R3 (piston supplier change): both concern the front brake caliper. */
     @Test
     void r2AndR3(@TempDir Path vsumFolder) throws Exception {
         run(vsumFolder, "R2", "R3");
     }
 
+    /** R6 (ABS and brake over-travel switch) and R9 (over-travel sensor): both add sensors to the brake sensors. */
     @Test
     void r6AndR9(@TempDir Path vsumFolder) throws Exception {
         run(vsumFolder, "R6", "R9");
     }
 
+    /**
+     * Records both scenarios, prints their conflicts and the time of both runs, applied with the transaction manager once one after the
+     * other and once in parallel. Example: {@code run(vsumFolder, "R1", "R7")} prints the reports of R1 and R7, their
+     * conflicts and e.g. "Time R1 || R7...: sequential 900 ms, parallel 600 ms, saved 300 ms (33 %)".
+     *
+     * @param vsumFolder the folder for the VSUM copies (one per scenario and run)
+     * @param nameA      the first scenario, e.g. "R1"
+     * @param nameB      the second scenario, e.g. "R7"
+     */
     private static void run(Path vsumFolder, String nameA, String nameB) throws Exception {
         TransactionRecording a = record(vsumFolder, nameA);
         TransactionRecording b = record(vsumFolder, nameB);
         printConflicts(a.scenario(), b.scenario());
         long sequential = applyWithTransactionManager(vsumFolder, false, a, b);
         long parallel = applyWithTransactionManager(vsumFolder, true, a, b);
-        System.out.printf("Time %s || %s with transaction manager: sequential %d ms, parallel %d ms, saved %d ms (%.0f %%)%n", nameA, nameB,
-                sequential, parallel, sequential - parallel, 100.0 * (sequential - parallel) / sequential);
+        printTimeComparison(nameA + " || " + nameB + " with transaction manager", sequential, parallel);
     }
 }
