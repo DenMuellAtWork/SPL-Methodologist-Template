@@ -21,6 +21,31 @@ The scenario pairs R1 + R7, R2 + R3 and R6 + R9 of `ReportScenarioTest` are reco
 
 A single pair can be run with e.g. `-Dtest='RunParallel#r1AndR7'`.
 
+While recording, both tests print after every commit which reactions fired and which eChanges they made (causal tree),
+and at the end the eChange conflicts of the pair with the commits and reactions that caused them.
+
+### Where to find the graphs
+
+After a run, the causal graphs are in **`vsum/target/causality/`** (one set of files per scenario pair; the full path is
+also printed at the end of each test):
+
+| File | Content |
+|---|---|
+| `R1_R7.svg`, `R1_R7.pdf` | conflicts and their causes; other eChanges are summarized |
+| `R1_R7_full.svg`, `R1_R7_full.pdf` | all eChanges of both scenarios, nothing summarized |
+| `R1_R7.dot`, `R1_R7_full.dot` | Graphviz source of both graphs, e.g. `dot -Tpng R1_R7_full.dot -o R1_R7_full.png` |
+| `R1_R7.csv` | all eChanges as table (cause, reaction, model, UUID, conflicts) |
+
+Likewise `R2_R3*` and `R6_R9*`. The `.svg`/`.pdf` files are only rendered if Graphviz (`dot`) is installed. The folder
+is overwritten by every run and deleted by `./mvnw clean`, so copy graphs you want to keep.
+
+That the causal graph contains every eChange of every commit at the right level of the recursion is checked for all
+scenarios R1-R9 by:
+
+```bash
+./mvnw -pl vsum -am test -Dtest='VerifyCausalGraph' -Dsurefire.failIfNoSpecifiedTests=false
+```
+
 The Transaction Manager is not on Maven Central. Install it once into the local Maven repository before running the
 second test:
 

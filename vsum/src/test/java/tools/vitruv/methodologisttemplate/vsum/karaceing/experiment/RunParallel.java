@@ -9,15 +9,18 @@ import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.CausalityReport;
 
 
 /**
  * Records the changes of two report scenarios with a ChangeRecorder (each on its own copy of the initial state), prints
- * which changes conflict (change the same existing element), and replays them without transaction manager on a fresh copy of the initial
- * state, once one after the other and once in parallel, to compare the times.
+ * which changes conflict (change the same existing element), and replays them without transaction manager on a fresh copy
+ * of the initial state, once one after the other and once in parallel, to compare the times. The conflicts are also printed
+ * per eChange, with the commits and reactions that caused them, and the causal graph is written to vsum/target/causality
+ * (see {@link CausalityReport}).
  *
  * Run with
- * ./mvnw -o -pl vsum -am test -Dtest=ParallelScenarioTest -Dsurefire.failIfNoSpecifiedTests=false
+ * ./mvnw -o -pl vsum -am test -Dtest=RunParallel -Dsurefire.failIfNoSpecifiedTests=false
  */
 public class RunParallel {
 
@@ -52,6 +55,7 @@ public class RunParallel {
         RecordingScenarioTest a = record(vsumFolder, nameA, test -> { });
         RecordingScenarioTest b = record(vsumFolder, nameB, test -> { });
         printConflicts(a, b);
+        CausalityReport.print(a.causalGraph(), b.causalGraph());
         long sequential = replay(vsumFolder, false, a, b);
         long parallel = replay(vsumFolder, true, a, b);
         printTimeComparison(nameA + " || " + nameB, sequential, parallel);

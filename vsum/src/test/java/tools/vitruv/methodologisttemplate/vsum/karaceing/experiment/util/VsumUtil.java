@@ -55,6 +55,19 @@ public final class VsumUtil {
     }
 
     /**
+     * The file of the model of every element of the VSUM, e.g. "des.cad" for FrontBrakeDiscBody. Remembered before a
+     * propagation, it gives the model of elements the propagation deletes (they have no resource afterwards).
+     */
+    public static Map<EObject, String> modelFilesOfAllElements(InternalVirtualModel vsum) {
+        Map<EObject, String> files = new HashMap<>();
+        for (Resource resource : vsum.getViewSourceModels()) {
+            String file = resource.getURI().lastSegment();
+            resource.getAllContents().forEachRemaining(element -> files.put(element, file));
+        }
+        return files;
+    }
+
+    /**
      * The model of the VSUM with the same file name as the given resource (of another VSUM, e.g. the recording one);
      * the given resource if there is none. Example: for des.cad of the VSUM in /tmp/junit123/R1 the model des.cad of the
      * VSUM in /tmp/junit123/tm-parallel.

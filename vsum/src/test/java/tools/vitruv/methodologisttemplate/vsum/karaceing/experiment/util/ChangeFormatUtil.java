@@ -123,9 +123,9 @@ public final class ChangeFormatUtil {
 
     /**
      * The element changed by the atomic change: the created/deleted element, the root element, or the element whose
-     * feature changed; null for other changes.
+     * feature changed; null for other changes. Example: FrontBrakeDisc for "Added FrontBrakeDiscHole1 to FrontBrakeDisc.children".
      */
-    private static EObject affectedElement(EChange<EObject> eChange) {
+    public static EObject affectedElement(EChange<EObject> eChange) {
         if (eChange instanceof CreateEObject<EObject> create) {
             return create.getAffectedElement();
         }
@@ -142,6 +142,14 @@ public final class ChangeFormatUtil {
             return (EObject) featureChange.getAffectedElement();
         }
         return null;
+    }
+
+    /**
+     * The name of the feature changed by the atomic change, e.g. "ventilated" for "Changed FrontBrakeDisk ventilated false to
+     * true"; null for creating, deleting and root changes.
+     */
+    public static String affectedFeature(EChange<EObject> eChange) {
+        return eChange instanceof FeatureEChange<?, ?> featureChange ? featureChange.getAffectedFeature().getName() : null;
     }
 
     /** " (UUID: ord__8ifdBu_UEfGH2u3CazpKGA)" for the element, "" if it or its UUID is unknown. */

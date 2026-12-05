@@ -11,11 +11,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.TransactionRecording;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.CausalityReport;
 
 /**
  * Records two report scenarios, prints which changes conflict (change the same existing element), and applies their
  * changes as transactions with the Transaction Manager on a fresh copy of the initial state, once with one thread and
- * once with two threads, to compare the times. See {@link TransactionManagerIntegration}.
+ * once with two threads, to compare the times. See {@link TransactionManagerIntegration}. The conflicts are also printed
+ * per eChange, with the commits and reactions that caused them, and the causal graph is written to vsum/target/causality
+ * (see {@link CausalityReport}).
  *
  * Run with
  * ./mvnw -o -pl vsum -am test -Dtest=RunParallelWithTransactionManager -Dsurefire.failIfNoSpecifiedTests=false
@@ -53,6 +56,7 @@ public class RunParallelWithTransactionManager {
         TransactionRecording a = record(vsumFolder, nameA);
         TransactionRecording b = record(vsumFolder, nameB);
         printConflicts(a.scenario(), b.scenario());
+        CausalityReport.print(a.scenario().causalGraph(), b.scenario().causalGraph());
         long sequential = applyWithTransactionManager(vsumFolder, false, a, b);
         long parallel = applyWithTransactionManager(vsumFolder, true, a, b);
         printTimeComparison(nameA + " || " + nameB + " with transaction manager", sequential, parallel);

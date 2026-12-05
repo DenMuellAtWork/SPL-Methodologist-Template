@@ -33,6 +33,8 @@ import tools.vitruv.change.composite.recording.ChangeRecorder;
 import tools.vitruv.change.interaction.MultipleChoiceSingleSelectionUserInteraction;
 import tools.vitruv.framework.views.CommittableView;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.CausalGraph;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.PropagationTracker;
 
 /**
  * The scenarios of {@link ReportScenarioTest}; every modification of a view is recorded with an own ChangeRecorder,
@@ -75,6 +77,8 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     private volatile boolean recording;
     /** The folder of the VSUM as file URI, e.g. "file:/tmp/junit123/R1"; see {@link #applyChange}. */
     private String folderUri;
+    /** Which reactions the commits of the scenario triggered and what they changed (set when the initial state is loaded). */
+    private PropagationTracker causality;
 
     /**
      * A test that records a scenario or replays recordings; call {@link #loadInitialState} before using it (done by
@@ -106,10 +110,16 @@ public class RecordingScenarioTest extends ReportScenarioTest {
         return ids;
     }
 
+    /** The causal graph of the commits of the scenario: which eChanges triggered which reactions and what they changed. */
+    public CausalGraph causalGraph() {
+        return causality.graph();
+    }
+
     /**
      * Loads the initial state (see {@link ReportScenarioTest#loadInitialState}) and adds a listener to the VSUM that, for
      * every propagated change, records the dialogs answered and - while a change of this scenario is propagated - its
-     * report with UUIDs and the elements it changed.
+     * report with UUIDs and the elements it changed. A {@link PropagationTracker} builds the causal graph of the commits of
+     * the scenario and prints the causal tree of every commit.
      *
      * @param storageFolder the folder of the VSUM, e.g. vsumFolder/R1
      */
@@ -156,6 +166,8 @@ public class RecordingScenarioTest extends ReportScenarioTest {
                 }
             }
         });
+        // after the listener above: it remembers the UUIDs of elements deleted by the propagation
+        causality = PropagationTracker.attach(name, vsum, ids::uuid, () -> recording);
     }
 
     /**
