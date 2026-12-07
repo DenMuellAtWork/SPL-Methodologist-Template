@@ -131,6 +131,10 @@ public final class ScenarioRunner {
         List<RecordedChange> changes = recording.changes();
         for (int i = 0; i < changes.size(); i++) {
             String change = "change " + (i + 1) + "/" + changes.size();
+            if (changes.get(i).roleChanges().isEmpty()) {
+                log(label, change + " skipped (nothing changed when recorded)");
+                continue;
+            }
             log(label, change + " started");
             try {
                 target.applyChange(recording, changes.get(i));

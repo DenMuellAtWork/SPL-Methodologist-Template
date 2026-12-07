@@ -1,5 +1,6 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction;
 
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.log;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.logState;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.millisSince;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil.resourceWithSameFileName;
@@ -7,6 +8,7 @@ import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -89,13 +91,25 @@ public final class TransactionManagerIntegration {
         try {
             int roundNumber = 0;
             for (List<RecordingScenarioTest> round : rounds) {
-                List<RecordingScenarioTest> admitted = round.stream().filter(scenario -> next.get(scenario) < scenario.changes().size()).toList();
+                List<RecordingScenarioTest> admitted = new ArrayList<>();
+                for (RecordingScenarioTest scenario : round) {
+                    int index = next.get(scenario);
+                    if (index < scenario.changes().size() && scenario.changes().get(index).roleChanges().isEmpty()) {
+                        next.put(scenario, index + 1); // the transaction manager rejects empty transactions
+                        log(mode, scenario.name() + " change " + (index + 1) + "/" + scenario.changes().size() + " skipped (nothing changed when recorded)");
+                    } else if (index < scenario.changes().size()) {
+                        admitted.add(scenario);
+                    }
+                }
                 if (admitted.isEmpty()) {
                     continue;
                 }
                 roundNumber++;
                 C2PLScheduler scheduler = new C2PLScheduler(target.vsum, parallel ? 2 : 1);
                 scheduler.addListener(recorder);
+                // resolve all transactions of the round first, then admit them one right after the other: a transaction runs
+                // as soon as it is admitted, so they overlap only if nothing else happens in between
+                Map<Transaction, VitruviusChange<EObject>> transactions = new LinkedHashMap<>();
                 for (RecordingScenarioTest scenario : admitted) {
                     int index = next.get(scenario);
                     next.put(scenario, index + 1);
@@ -104,14 +118,17 @@ public final class TransactionManagerIntegration {
                     withUuids.addAll(change.reactionChanges());
                     try {
                         VitruviusChange<EObject> transaction = resolve(withUuids, createdElements.get(scenario), target.vsum);
-                        recorder.admit(new Transaction(scenario.name(), index + 1, scenario.changes().size(), roundNumber,
-                                transaction.getEChanges(), change.roleChanges().size(), target.vsum.getUuidResolver()));
-                        scheduler.admitTransaction(transaction);
+                        transactions.put(new Transaction(scenario.name(), index + 1, scenario.changes().size(), roundNumber,
+                                transaction.getEChanges(), change.roleChanges().size(), target.vsum.getUuidResolver()), transaction);
                     } catch (RuntimeException e) {
                         recorder.notAdmitted(new Transaction(scenario.name(), index + 1, scenario.changes().size(), roundNumber,
                                 List.of(), 0, target.vsum.getUuidResolver()), e);
                     }
                 }
+                transactions.forEach((transaction, change) -> {
+                    recorder.admit(transaction);
+                    scheduler.admitTransaction(change);
+                });
                 scheduler.waitForApplicationOfRunningTransactions();
                 recorder.endRound(roundNumber);
             }
