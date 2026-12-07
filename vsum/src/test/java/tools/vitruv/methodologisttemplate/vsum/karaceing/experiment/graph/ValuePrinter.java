@@ -9,13 +9,18 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Con
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict.Value;
 
 /**
- * Prints the {@link Conflict} of an experiment: the history of the locations in a run and their final values. Lists
- * are written as their difference to the initial value, e.g. "+ANF-R06, +ANF-R09" (added elements in their order in the
- * list, then removed ones with "-"); in the history only lists with more than {@link #MAX_LIST_SIZE} elements.
+ * Prints the values of the conflict locations of an experiment (see {@link Conflict}).
+ *
+ * <p>It prints the history of the locations in a run and their final values in all runs. Lists are written as their
+ * difference to the initial value, e.g. "+ANF-R06, +ANF-R09" (added elements in their order in the list, then removed
+ * ones with "-"); in the history only lists with more than {@link #MAX_LIST_SIZE} elements.
  */
 public final class ValuePrinter {
 
-    /** Longer lists are written as their difference to the initial value. */
+    /**
+     * Longer lists are written as their difference to the initial value in the history; shorter ones are readable in
+     * full, but a list like 294 requirements would make every line unreadable.
+     */
     private static final int MAX_LIST_SIZE = 6;
 
     /** Only static methods. */
@@ -23,9 +28,10 @@ public final class ValuePrinter {
     }
 
     /**
-     * Prints per conflict location every eChange of the run on it, in the order they were made, with the scenario, commit
-     * and reaction that made it and the ID of the eChange (the same as in the eChange graph of the recording if the
-     * reactions did the same), and the final value. Example:
+     * Prints per conflict location the eChanges of the run on it and its final value.
+     *
+     * <p>The eChanges are listed in the order they were made, with the scenario, commit and reaction that made it and the
+     * ID of the eChange (the same as in the eChange graph of the recording if the reactions did the same). Example:
      * <pre>
      * Value history of the conflict locations in the parallel run of R6 and R9
      *   commits in the order they were propagated: R9 c1, R6 c1, R9 c2, R9 c3, R6 c2, R6 c3
@@ -64,13 +70,17 @@ public final class ValuePrinter {
     }
 
     /**
-     * Prints the value of every conflict location before the runs and at the end of every run; values that differ from the
-     * first run are marked with "*". Example:
+     * Prints the value of every conflict location before the runs and at the end of every run.
+     *
+     * <p>Values that differ from the first run are marked with "*". Every list is written as its difference to the initial
+     * value (or its size for the initial value), so that the columns stay narrow. Example:
      * <pre>
      * Final values of the conflict locations of R6 and R9 (* = differs from sequential)
      *   location                                         initial       sequential          parallel
      *   DESRequirements.requirements (prj.requirements)  294 elements  +ANF-R06, +ANF-R09  +ANF-R09, +ANF-R06 *
      * </pre>
+     *
+     * @param values the values of the experiment
      */
     public static void printFinalValues(Conflict values) {
         List<String> runs = values.runs();
@@ -83,6 +93,7 @@ public final class ValuePrinter {
         rows.add(header);
         for (Conflict.Location location : values.locations()) {
             Value initial = values.initialValue(location);
+            // maxListSize 0: every non-empty list in short form
             List<String> row = new ArrayList<>(List.of(location.toString(), showInitial(initial, 0)));
             for (String run : runs) {
                 Value value = values.finalValue(run, location);
@@ -98,32 +109,56 @@ public final class ValuePrinter {
     }
 
     /**
-     * The value in short form as in the history: a list with more than {@link #MAX_LIST_SIZE} elements as its difference to
-     * the initial value, e.g. "+ANF-R06, +ANF-R09".
+     * Returns the value in short form as in the history.
+     *
+     * <p>A list with more than {@link #MAX_LIST_SIZE} elements is written as its difference to the initial value, e.g.
+     * "+ANF-R06, +ANF-R09".
+     *
+     * @param value   the value to write
+     * @param initial the initial value of the same location
      */
     public static String shortText(Value value, Value initial) {
         return show(value, initial, MAX_LIST_SIZE);
     }
 
-    /** The initial value in short form as in the history, a list with more than {@link #MAX_LIST_SIZE} elements e.g. "294 elements". */
+    /**
+     * Returns the initial value in short form as in the history; a long list e.g. as "294 elements".
+     *
+     * @param initial the initial value
+     */
     public static String shortText(Value initial) {
         return showInitial(initial, MAX_LIST_SIZE);
     }
 
-    /** The initial value in short form; a list with more than maxListSize elements as e.g. "294 elements". */
+    /**
+     * Returns the initial value in short form; a list with more than maxListSize elements as e.g. "294 elements".
+     *
+     * @param initial     the initial value
+     * @param maxListSize longer lists are written as their size; 0 for every non-empty list
+     */
     private static String showInitial(Value initial, int maxListSize) {
         return initial.elements() == null || initial.elements().size() <= maxListSize ? initial.text() : initial.elements().size() + " elements";
     }
 
     /**
-     * The value in short form; a list with more than maxListSize elements as its difference to the initial value, e.g.
-     * "+ANF-R06, +ANF-R09, -ANF-003", "same elements, other order" or "unchanged".
+     * Returns the value in short form; a list with more than maxListSize elements as difference to the initial value.
+     *
+     * <p>The difference lists the added elements ("+") in their order in the value, then the removed ones ("-") in their
+     * order in the initial value, e.g. "+ANF-R06, +ANF-R09, -ANF-003". If nothing was added or removed, it is
+     * "unchanged" for an equal list and "same elements, other order" otherwise. Elements are compared with contains,
+     * so how often an element occurs is not compared.
+     *
+     * @param value       the value to write
+     * @param initial     the initial value of the same location
+     * @param maxListSize longer lists are written as their difference; 0 for every non-empty list
      */
     private static String show(Value value, Value initial, int maxListSize) {
+        // no list (now or initially, e.g. deleted) or short enough to be written in full
         if (value.elements() == null || initial.elements() == null || value.elements().size() <= maxListSize) {
             return value.text();
         }
         List<String> changes = new ArrayList<>();
+        // added: in the order of the value, so the order in which the runs added elements stays visible
         value.elements().stream().filter(element -> !initial.elements().contains(element)).forEach(element -> changes.add("+" + element));
         initial.elements().stream().filter(element -> !value.elements().contains(element)).forEach(element -> changes.add("-" + element));
         if (!changes.isEmpty()) {
@@ -132,7 +167,11 @@ public final class ValuePrinter {
         return value.elements().equals(initial.elements()) ? "unchanged" : "same elements, other order";
     }
 
-    /** E.g. "role", "reaction bom2cad::ParameterValueChanged". */
+    /**
+     * Returns who made the eChange, e.g. "role" or "reaction overlapBrakesystemToBom::DiskVentilatedChanged".
+     *
+     * @param node the eChange
+     */
     private static String madeBy(ChangeNode node) {
         if (node.origin() == Origin.REACTION) {
             return "reaction " + node.cause().reaction();
@@ -140,7 +179,13 @@ public final class ValuePrinter {
         return node.origin().name().toLowerCase();
     }
 
-    /** The rows as table, every column as wide as its widest cell, every line starting with the indent. */
+    /**
+     * Appends the rows as table: every column as wide as its widest cell, every line starting with the indent.
+     *
+     * @param out    the text to append to
+     * @param indent e.g. "    "
+     * @param rows   the rows, all with the same number of cells; nothing is appended if empty
+     */
     private static void appendTable(StringBuilder out, String indent, List<List<String>> rows) {
         if (rows.isEmpty()) {
             return;
@@ -156,6 +201,7 @@ public final class ValuePrinter {
             for (int column = 0; column < row.size(); column++) {
                 line.append(String.format("%-" + widths[column] + "s", row.get(column))).append("  ");
             }
+            // the last column is padded too, so trailing spaces are removed
             out.append(line.toString().stripTrailing()).append('\n');
         }
     }

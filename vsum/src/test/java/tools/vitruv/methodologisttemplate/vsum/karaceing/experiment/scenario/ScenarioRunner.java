@@ -13,9 +13,11 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.RecordingScenarioTest.RecordedChange;
 
 /**
- * Runs the scenarios of {@link ReportScenarioTest} for the experiments: records a scenario alone ({@link #record}, see
- * {@link RecordingScenarioTest}) and replays two recordings without transaction manager on one VSUM, one after the other
- * or in parallel ({@link #replay}).
+ * Runs the scenarios of {@link ReportScenarioTest} for the experiments.
+ *
+ * <p>Step 1 records a scenario alone on its own copy of the initial state ({@link #record}, see
+ * {@link RecordingScenarioTest}); step 2 replays two recordings without transaction manager on one VSUM, one after the
+ * other or in parallel ({@link #replay}).
  */
 public final class ScenarioRunner {
 
@@ -31,19 +33,21 @@ public final class ScenarioRunner {
             "R8", ReportScenarioTest::reportScenario8IntermediateTyre,
             "R9", ReportScenarioTest::reportScenario9BotsSensor);
 
-    /** Only static methods. */
+    /** Prevents instances: only static methods. */
     private ScenarioRunner() {
     }
 
     // ------------------------------------------------------------------ record
 
     /**
-     * Runs the scenario (e.g. "R1") on its own copy of the initial state in vsumFolder/name, logging and recording its
-     * changes (with UUIDs, and its eChange graph), and prints its report. Example: {@code RecordingScenarioTest r1 = record(vsumFolder, "R1");} then
-     * {@code r1.changes()} holds its three changes.
+     * Records a scenario alone on its own copy of the initial state.
      *
-     * @param vsumFolder     the folder for the VSUM copy, e.g. a JUnit {@code @TempDir}; the VSUM is in vsumFolder/name
-     * @param name           the name of the scenario, a key of {@link #SCENARIOS}, e.g. "R1"
+     * <p>The scenario runs in vsumFolder/name; its changes are logged and recorded (with UUIDs, and its eChange graph),
+     * then the VSUM is disposed and the report is printed. Example: after
+     * {@code RecordingScenarioTest r1 = record(vsumFolder, "R1");} {@code r1.changes()} holds its three changes.
+     *
+     * @param vsumFolder the folder for the VSUM copy, e.g. a JUnit {@code @TempDir}; the VSUM is in vsumFolder/name
+     * @param name       the name of the scenario, a key of {@link #SCENARIOS}, e.g. "R1"
      * @throws IllegalArgumentException if there is no scenario with this name
      */
     public static RecordingScenarioTest record(Path vsumFolder, String name) throws Exception {
@@ -59,8 +63,9 @@ public final class ScenarioRunner {
     }
 
     /**
-     * A fresh copy of the initial state in vsumFolder/name, opened as VSUM. Example:
-     * {@code openInitialState(vsumFolder, "parallel")} opens the VSUM in vsumFolder/parallel.
+     * Opens a fresh copy of the initial state as VSUM in vsumFolder/name.
+     *
+     * <p>Example: {@code openInitialState(vsumFolder, "parallel")} opens the VSUM in vsumFolder/parallel.
      *
      * @param vsumFolder the folder for the VSUM copy
      * @param name       the name of the test and of its subfolder, e.g. "R1" or "parallel"
@@ -74,12 +79,14 @@ public final class ScenarioRunner {
     // ------------------------------------------------------------------ replay
 
     /**
-     * Replays both recordings without transaction manager on a fresh copy of the initial state in vsumFolder/sequential
-     * (a, then b) or vsumFolder/parallel (one thread each) and logs the resulting state. The VSUM propagates one commit
-     * at a time ({@code propagateChange} is synchronized), so in parallel the commits of a and b are interleaved, not
-     * propagated at the same time. The values of the conflict locations are collected in conflict: every eChange on them
-     * with the commit and reaction that made it, and their values at the end. Example:
-     * {@code replay(vsumFolder, true, r1, r7, conflict);} logs e.g.
+     * Replays two recordings without transaction manager on one VSUM, one after the other or in parallel.
+     *
+     * <p>The VSUM is a fresh copy of the initial state in vsumFolder/sequential (a, then b) or vsumFolder/parallel (one
+     * thread each); the dialogs are answered as when recorded. The VSUM propagates one commit at a time
+     * ({@code propagateChange} is synchronized), so in parallel the commits of a and b are interleaved, not propagated at
+     * the same time. The values of the conflict locations are collected in conflict: every eChange on them with the commit
+     * and reaction that made it, and their values at the end. At the end the resulting state is logged and the VSUM is
+     * disposed. Example: {@code replay(vsumFolder, true, r1, r7, conflict);} logs e.g.
      * "[parallel] state: artefacts without feature [], configurations 122 constraints, 0 violated (40 ms)".
      *
      * @param vsumFolder the folder for the VSUM copy
@@ -93,8 +100,9 @@ public final class ScenarioRunner {
         String mode = parallel ? "parallel" : "sequential";
         RecordingScenarioTest target = openInitialState(vsumFolder, mode);
         target.answerAs(List.of(a, b));
-        conflict.startRun(target, true);
+        conflict.startRun(target, true); // with history: tracks the replayed commits from now on
         if (parallel) {
+            // "parallel" interleaves whole commits: propagateChange is synchronized, one commit runs at a time
             runInParallel(() -> applyAllChanges(target, a), () -> applyAllChanges(target, b));
         } else {
             applyAllChanges(target, a);
@@ -106,8 +114,12 @@ public final class ScenarioRunner {
     }
 
     /**
-     * Runs both tasks in their own thread and waits until both are done. Example:
-     * {@code runInParallel(() -> applyAllChanges(target, a), () -> applyAllChanges(target, b));}
+     * Runs both tasks in their own thread and waits until both are done.
+     *
+     * <p>Example: {@code runInParallel(() -> applyAllChanges(target, a), () -> applyAllChanges(target, b));}
+     *
+     * @param first  the task of the first thread
+     * @param second the task of the second thread
      */
     private static void runInParallel(Runnable first, Runnable second) throws InterruptedException {
         Thread firstThread = new Thread(first);
@@ -119,8 +131,10 @@ public final class ScenarioRunner {
     }
 
     /**
-     * Replays the changes of the recording one after another; a failing change is logged and the next one is applied.
-     * Example log lines: "[parallel R1] change 2/3 started", "[parallel R1] change 2/3 done",
+     * Replays the changes of a recording on the VSUM of target, one after another.
+     *
+     * <p>Empty changes are skipped; a failing change is logged and the next one is applied. Example log lines:
+     * "[parallel R1] change 2/3 started", "[parallel R1] change 2/3 done",
      * "[parallel R9] change 2/3 FAILED: java.util.ConcurrentModificationException".
      *
      * @param target    the test with the VSUM to replay on
@@ -131,6 +145,7 @@ public final class ScenarioRunner {
         List<RecordedChange> changes = recording.changes();
         for (int i = 0; i < changes.size(); i++) {
             String change = "change " + (i + 1) + "/" + changes.size();
+            // no role changes: not committed when recorded (it changed nothing, Vitruvius rejects an empty change)
             if (changes.get(i).roleChanges().isEmpty()) {
                 log(label, change + " skipped (nothing changed when recorded)");
                 continue;
@@ -139,7 +154,7 @@ public final class ScenarioRunner {
             try {
                 target.applyChange(recording, changes.get(i));
                 log(label, change + " done");
-            } catch (RuntimeException e) {
+            } catch (RuntimeException e) { // a failing change does not stop the replay: log it, apply the next one
                 log(label, change + " FAILED: " + e);
             }
         }

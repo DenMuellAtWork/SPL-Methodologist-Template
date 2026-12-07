@@ -31,31 +31,33 @@ import tools.vitruv.transactions.management.locking.C2PLScheduler;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict;
 
 /**
- * Applies recorded scenarios with the Transaction Manager (<a href="https://github.com/vitruv-tools/Transaction-Manager">...</a>, branch
- * implement-transactions).
+ * Applies recorded scenarios with the Transaction Manager (branch implement-transactions of
+ * <a href="https://github.com/vitruv-tools/Transaction-Manager">Transaction-Manager</a>).
  *
  * <p>Every recorded change of a scenario (one {@code change(...)} call, see {@link RecordedChange}) becomes one
  * transaction. The transaction manager applies the atomic changes of a transaction directly to the models, without
  * consistency preservation: a transaction therefore contains the change of the role and the changes the reactions made
- * while propagating it in the recording VSUM (roleChanges and reactionChanges). The
- * {@link C2PLScheduler} (conservative two-phase locking) acquires the locks of all atomic changes of a transaction before
- * applying it; a transaction that needs a lock held by another one is blocked and restarted later, a transaction whose
- * atomic change cannot be applied is rolled back (aborted).
+ * while propagating it in the recording VSUM (roleChanges and reactionChanges). The {@link C2PLScheduler} (conservative
+ * two-phase locking) acquires the locks of all atomic changes of a transaction before applying it; a transaction that
+ * needs a lock held by another one is blocked and restarted later, a transaction whose atomic change cannot be applied
+ * is rolled back (aborted).
  */
 public final class TransactionManagerIntegration {
 
-    /** Only static methods. */
+    /** Prevents instances: only static methods. */
     private TransactionManagerIntegration() {
     }
 
     /**
-     * Applies the transactions of both recordings with the {@link C2PLScheduler} on a fresh copy of the initial state in
-     * vsumFolder/tm-sequential (one thread: a, then b) or vsumFolder/tm-parallel (two threads). The transactions are
-     * admitted in rounds - round i holds the i-th transaction of each scenario - so that the transactions of one scenario
-     * stay in their order. Logs admissions, blocks, commits and aborts (see {@link TransactionRecorder}), prints the resulting
-     * state, collects the final values of the conflict locations in values, writes the run as graph, e.g.
-     * target/graphs/R6_R9_tm-sequential.svg (see {@link TransactionGraphExporter}), and returns the time in ms. Example
-     * log lines:
+     * Applies the transactions of both recordings with the transaction manager and returns the time in ms.
+     *
+     * <p>Runs on a fresh copy of the initial state in vsumFolder/tm-sequential (one thread: all transactions of a, then
+     * those of b, one per round) or vsumFolder/tm-parallel (two threads: round i holds the i-th transaction of a and of
+     * b). Every round gets a new {@link C2PLScheduler} and ends when all its transactions are done, so the transactions
+     * of one scenario stay in their order and only transactions of the same round can block each other. Logs
+     * admissions, blocks, commits and aborts (see {@link TransactionRecorder}), logs the resulting state, collects the
+     * final values of the conflict locations in conflict and writes the run as graph, e.g.
+     * target/graphs/R6_R9_tm-sequential.svg (see {@link TransactionGraphExporter}). Example log lines:
      * <pre>
      * 10:12:03.123 [tm-parallel] R1 change 2/3 admitted (4 atomic changes)
      * 10:12:03.130 [tm-parallel] R7 change 1/2 BLOCKED by [R1 change 2/3]
@@ -74,7 +76,8 @@ public final class TransactionManagerIntegration {
         RecordingScenarioTest target = ScenarioRunner.openInitialState(vsumFolder, mode);
         conflict.startRun(target, false);
         Map<RecordingScenarioTest, Map<Uuid, EObject>> createdElements = Map.of(a, new HashMap<>(), b, new HashMap<>());
-        // round i: the i-th change of a and b (parallel) or of a, then of b (sequential)
+        // parallel: round i holds the i-th change of a and of b; sequential: one round per change, first those of a,
+        // then those of b. Rounds beyond the changes of a scenario are skipped below.
         int count = Math.max(a.changes().size(), b.changes().size());
         List<List<RecordingScenarioTest>> rounds = new ArrayList<>();
         for (RecordingScenarioTest scenario : parallel ? List.of(a) : List.of(a, b)) {
@@ -85,7 +88,8 @@ public final class TransactionManagerIntegration {
 
         Map<RecordingScenarioTest, Integer> next = new HashMap<>(Map.of(a, 0, b, 0));
         TransactionRecorder recorder = new TransactionRecorder(mode, target.vsum, conflict.locations());
-        recorder.start(); // registers at Vitruvius for the whole JVM: stop() in finally
+        // start() registers at a static list of Vitruvius (for the whole JVM): stop() in finally, also if the run fails
+        recorder.start();
         long start = System.nanoTime();
         long millis;
         try {
@@ -95,20 +99,22 @@ public final class TransactionManagerIntegration {
                 for (RecordingScenarioTest scenario : round) {
                     int index = next.get(scenario);
                     if (index < scenario.changes().size() && scenario.changes().get(index).roleChanges().isEmpty()) {
-                        next.put(scenario, index + 1); // the transaction manager rejects empty transactions
+                        // nothing was committed when recorded: the transaction manager rejects empty transactions
+                        next.put(scenario, index + 1);
                         log(mode, scenario.name() + " change " + (index + 1) + "/" + scenario.changes().size() + " skipped (nothing changed when recorded)");
                     } else if (index < scenario.changes().size()) {
                         admitted.add(scenario);
                     }
                 }
                 if (admitted.isEmpty()) {
+                    // a round needs at least one transaction (e.g. for the graph): no scheduler, no round number
                     continue;
                 }
                 roundNumber++;
                 C2PLScheduler scheduler = new C2PLScheduler(target.vsum, parallel ? 2 : 1);
                 scheduler.addListener(recorder);
-                // resolve all transactions of the round first, then admit them one right after the other: a transaction runs
-                // as soon as it is admitted, so they overlap only if nothing else happens in between
+                // resolve all transactions of the round first, then admit them one right after the other: a transaction
+                // runs as soon as it is admitted, so they overlap only if nothing else happens in between
                 Map<Transaction, VitruviusChange<EObject>> transactions = new LinkedHashMap<>();
                 for (RecordingScenarioTest scenario : admitted) {
                     int index = next.get(scenario);
@@ -126,6 +132,7 @@ public final class TransactionManagerIntegration {
                     }
                 }
                 transactions.forEach((transaction, change) -> {
+                    // admit() first: admitTransaction calls observeAdmission, which maps the new state to it
                     recorder.admit(transaction);
                     scheduler.admitTransaction(change);
                 });
@@ -145,10 +152,14 @@ public final class TransactionManagerIntegration {
     }
 
     /**
-     * Resolves the UUIDs of the transaction to the elements of the target VSUM. Elements created by the scenario are new
-     * objects; they are kept per scenario, so that its later transactions refer to the same objects. Example: the
-     * CreateEObject of FrontBrakeDiscHole1 in transaction 3 of R1 creates a new Cylinder; "Added FrontBrakeDiscHole1 to
-     * FrontBrakeDiscVented.tools" in the same transaction refers to this Cylinder.
+     * Resolves the UUIDs of the transaction to the elements of the target VSUM.
+     *
+     * <p>Elements of the initial state have the same UUID in every copy and are found by it; resources are found by
+     * their file name. An element created by the scenario gets a new object, kept per scenario, so that its later
+     * transactions refer to the same object (the transaction manager registers it under a new UUID, so the recorded
+     * UUID is not known to the target VSUM). Example: the CreateEObject of FrontBrakeDiscHole1 in transaction 3 of R1
+     * creates a new Cylinder; "Added FrontBrakeDiscHole1 to FrontBrakeDiscVented.tools" in the same transaction refers
+     * to this Cylinder.
      *
      * @param transaction the atomic changes with UUIDs
      * @param created     the elements created so far by the scenario, by UUID; new elements are added
@@ -160,8 +171,10 @@ public final class TransactionManagerIntegration {
         for (EChange<Uuid> eChange : transaction) {
             if (eChange instanceof CreateEObject<Uuid> create && !created.containsKey(create.getAffectedElement())
                     && !resolver.hasEObject(create.getAffectedElement())) {
+                // a new element: create its object once, later transactions of the scenario find it in created
                 created.put(create.getAffectedElement(), EcoreUtil.create(create.getAffectedEObjectType()));
             }
+            // created elements of the scenario first, otherwise by UUID; resources of the recording VSUM by file name
             resolved.add(AtomicEChangeResolverHelper.resolveChange(eChange,
                     uuid -> created.containsKey(uuid) ? created.get(uuid) : resolver.getEObject(uuid),
                     resource -> resourceWithSameFileName(target, resource)));

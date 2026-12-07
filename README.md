@@ -79,6 +79,7 @@ console). Shown here for R1 + R7, likewise `R2_R3*` and `R6_R9*`:
 | `R1_R7.csv` | both tests (step 1) | all eChanges as table (cause, reaction, model, UUID, conflicts) |
 | `R1_R7_tm-sequential.svg` / `.pdf` / `.dot` | `RunParallelWithTransactionManager` (step 3) | the run with one thread, see below |
 | `R1_R7_tm-parallel.svg` / `.pdf` / `.dot` | `RunParallelWithTransactionManager` (step 3) | the run with two threads, see below |
+| `R1_R7_tm-sequential_full.*`, `R1_R7_tm-parallel_full.*` | `RunParallelWithTransactionManager` (step 3) | the same runs with every eChange of every transaction as row, nothing summarized |
 
 The `tm-*` graphs read from top to bottom: the initial values of the conflict locations, then per round its transactions
 and the values after the round; the last table holds the final values. A transaction is green if it committed and red if
