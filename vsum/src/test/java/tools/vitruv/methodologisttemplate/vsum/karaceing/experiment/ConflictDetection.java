@@ -23,9 +23,9 @@ public final class ConflictDetection {
     }
 
     /**
-     * Sorts the elements affected by the change (a change propagated in the VSUM, so that its elements have UUIDs) into
-     * createdHere, if the scenario created them (in this or an earlier change, collected in createdByScenario), and existing
-     * (elements of the initial state). Example: change 3 of R1 (holes in the brake disc) adds FrontBrakeDisc (it gets new
+     * Finds the elements the change changes (a change propagated in the VSUM, so that its elements have UUIDs) and splits
+     * their UUIDs into existing (elements of the initial state: they can conflict with the other scenario) and createdHere
+     * (created by the scenario in this or an earlier change, collected in createdByScenario: they cannot conflict). Example: change 3 of R1 (holes in the brake disc) adds FrontBrakeDisc (it gets new
      * children) to existing and FrontBrakeDiscHole1-6 and FrontBrakeDiscVented to createdHere and createdByScenario.
      *
      * @param change            a change propagated in the VSUM (original or consequential changes of a PropagatedChange)
@@ -34,7 +34,7 @@ public final class ConflictDetection {
      * @param existing          receives the UUIDs of the changed elements of the initial state
      * @param createdHere       receives the UUIDs of the changed elements created by the scenario
      */
-    public static void sortAffected(VitruviusChange<EObject> change, UuidLookup uuidLookup, Set<Uuid> createdByScenario, Set<Uuid> existing,
+    public static void findChangedAndCreatedElements(VitruviusChange<EObject> change, UuidLookup uuidLookup, Set<Uuid> createdByScenario, Set<Uuid> existing,
             Set<Uuid> createdHere) {
         for (EChange<EObject> eChange : change.getEChanges()) {
             if (eChange instanceof CreateEObject<EObject> create) {

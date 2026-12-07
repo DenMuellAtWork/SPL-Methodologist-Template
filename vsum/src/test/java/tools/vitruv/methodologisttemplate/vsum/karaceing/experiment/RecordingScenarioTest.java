@@ -1,6 +1,6 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
 
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ConflictDetection.sortAffected;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ConflictDetection.findChangedAndCreatedElements;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ChangeFormatUtil.describe;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ChangeFormatUtil.shortReport;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.log;
@@ -174,8 +174,8 @@ public class RecordingScenarioTest extends ReportScenarioTest {
                             // VSUM: unlike the elements of the view, they have UUIDs
                             last.report().addAll(shortReport(change.getOriginalChange(), uuidLookup::uuidOf));
                         }
-                        sortAffected(change.getOriginalChange(), uuidLookup, created, last.existing(), last.created());
-                        sortAffected(change.getConsequentialChanges(), uuidLookup, created, last.existing(), last.created());
+                        findChangedAndCreatedElements(change.getOriginalChange(), uuidLookup, created, last.existing(), last.created());
+                        findChangedAndCreatedElements(change.getConsequentialChanges(), uuidLookup, created, last.existing(), last.created());
                     }
                     firstRound = false;
                 }
@@ -218,7 +218,7 @@ public class RecordingScenarioTest extends ReportScenarioTest {
         RecordedChange recorded = new RecordedChange(rootTypes, withIds.copy(), description, new ArrayList<>(), new HashSet<>(),
                 new HashSet<>());
         changes.add(recorded);
-        // the listener sorts the elements by UUID while the change is propagated
+        // the listener finds the changed and created elements (by UUID) while the change is propagated
         recording = true;
         try {
             commit(view, withIds);
