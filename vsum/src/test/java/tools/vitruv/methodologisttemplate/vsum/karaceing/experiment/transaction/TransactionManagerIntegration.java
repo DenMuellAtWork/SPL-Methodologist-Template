@@ -31,7 +31,7 @@ import tools.vitruv.transactions.management.locking.C2PLScheduler;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict;
 
 /**
- * Applies recorded scenarios with the Transaction Manager (https://github.com/vitruv-tools/Transaction-Manager, branch
+ * Applies recorded scenarios with the Transaction Manager (<a href="https://github.com/vitruv-tools/Transaction-Manager">...</a>, branch
  * implement-transactions).
  *
  * <p>Every recorded change of a scenario (one {@code change(...)} call, see {@link RecordedChange}) becomes one
