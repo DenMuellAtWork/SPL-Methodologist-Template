@@ -1,13 +1,16 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
 
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest.POSTCONDITIONS;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.log;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.logState;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.millisSince;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 import tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest;
@@ -78,9 +81,38 @@ public final class ScenarioRunner {
     // ------------------------------------------------------------------ replay
 
     /**
-     * Replays both recordings without transaction manager on a fresh copy of the initial state in vsumFolder/sequential
-     * (a, then b) or vsumFolder/parallel (one thread each), logs the resulting state and returns the time in ms. Example:
-     * {@code long millis = replay(vsumFolder, true, r1, r7);} logs e.g.
+     * The outcome of a replay: the time in ms, the changes that failed (e.g. R9 change 2/3 with a ConcurrentModificationException;
+     * empty if every change could be applied) and the postconditions of the replayed scenarios that do not hold on the result
+     * (empty if they all hold).
+     */
+    public record ReplayResult(long millis, List<RecordedChangeReplayResult> failures, List<PostconditionFailure> postconditionFailures) {
+    }
+
+    /**
+     * A postcondition of a replayed scenario that does not hold on the VSUM after the replay. Example:
+     * {@code new PostconditionFailure("R3", e)} where e is the AssertionError of {@code assertScenario3Postconditions}.
+     *
+     * @param scenario the name of the scenario, e.g. "R3"
+     * @param error    the error thrown by its postconditions
+     */
+    public record PostconditionFailure(String scenario, Throwable error) {
+    }
+
+    /**
+     * The result of replaying one recorded change that could not be applied: the change and the exception thrown.
+     * Example: {@code new RecordedChangeReplayResult(r9.changes().get(1), e)} for the second change of R9.
+     *
+     * @param change    the recorded change that was replayed
+     * @param exception the exception thrown while applying it
+     */
+    public record RecordedChangeReplayResult(RecordedChange change, RuntimeException exception) {
+    }
+
+    /**
+     * Replays both recordings without transaction manager on a fresh copy of the initial state in vsumFolder/sequential-A-B
+     * (a, then b; e.g. sequential-R1-R7) or vsumFolder/parallel (one thread each), logs the resulting state, checks the
+     * postconditions of both scenarios ({@link ReportScenarioTest#POSTCONDITIONS}) on it and returns the time in ms, the
+     * failed changes and the failed postconditions. Example: {@code ReplayResult result = replay(vsumFolder, true, r1, r7);} logs e.g.
      * "[parallel] state: artefacts without feature [], configurations 122 constraints, 0 violated (40 ms)".
      *
      * @param vsumFolder the folder for the VSUM copy
@@ -88,23 +120,36 @@ public final class ScenarioRunner {
      * @param a          the first recording, e.g. of R1
      * @param b          the second recording, e.g. of R7
      */
-    public static long replay(Path vsumFolder, boolean parallel, RecordingScenarioTest a, RecordingScenarioTest b) throws Exception {
-        String mode = parallel ? "parallel" : "sequential";
+    public static ReplayResult replay(Path vsumFolder, boolean parallel, RecordingScenarioTest a, RecordingScenarioTest b) throws Exception {
+        // the order is part of the name, so that a replay in the other order (b, then a) gets its own copy
+        String mode = parallel ? "parallel" : "sequential-" + a.name() + "-" + b.name();
         RecordingScenarioTest target = openInitialState(vsumFolder, mode);
         target.answerAs(List.of(a, b));
 
+        // written by both threads when replaying in parallel
+        List<RecordedChangeReplayResult> failures = new CopyOnWriteArrayList<>();
         long start = System.nanoTime();
         if (parallel) {
-            runInParallel(() -> applyAllChanges(target, a), () -> applyAllChanges(target, b));
+            runInParallel(() -> failures.addAll(applyAllChanges(target, a)), () -> failures.addAll(applyAllChanges(target, b)));
         } else {
-            applyAllChanges(target, a);
-            applyAllChanges(target, b);
+            failures.addAll(applyAllChanges(target, a));
+            failures.addAll(applyAllChanges(target, b));
         }
         long millis = millisSince(start);
 
         logState(mode, target);
+        // what holds after each scenario: checked on the VSUM before it is disposed (they read the models through views)
+        List<PostconditionFailure> postconditionFailures = new ArrayList<>();
+        for (RecordingScenarioTest recording : List.of(a, b)) {
+            try {
+                POSTCONDITIONS.get(recording.name()).accept(target);
+            } catch (AssertionError | RuntimeException e) {
+                log(mode + " " + recording.name(), "postconditions FAILED: " + e);
+                postconditionFailures.add(new PostconditionFailure(recording.name(), e));
+            }
+        }
         target.vsum.dispose();
-        return millis;
+        return new ReplayResult(millis, failures, postconditionFailures);
     }
 
     /**
@@ -121,16 +166,18 @@ public final class ScenarioRunner {
     }
 
     /**
-     * Replays the changes of the recording one after another; a failing change is logged and the next one is applied.
-     * Example log lines: "[parallel R1] change 2/3 started", "[parallel R1] change 2/3 done",
+     * Replays the changes of the recording one after another; a failing change is logged, collected and the next one is
+     * applied. Returns the failures with their exceptions, e.g. R9 change 2/3 with a ConcurrentModificationException. Example log lines: "[parallel R1] change 2/3 started", "[parallel R1] change 2/3 done",
      * "[parallel R9] change 2/3 FAILED: java.util.ConcurrentModificationException".
      *
      * @param target    the test with the VSUM to replay on
      * @param recording the test that recorded the changes
+     * @return one entry per failed change (with the exception), empty if all were applied
      */
-    private static void applyAllChanges(RecordingScenarioTest target, RecordingScenarioTest recording) {
+    private static List<RecordedChangeReplayResult> applyAllChanges(RecordingScenarioTest target, RecordingScenarioTest recording) {
         String label = target.name() + " " + recording.name();
         List<RecordedChange> changes = recording.changes();
+        List<RecordedChangeReplayResult> failures = new ArrayList<>();
         for (int i = 0; i < changes.size(); i++) {
             String change = "change " + (i + 1) + "/" + changes.size();
             log(label, change + " started");
@@ -139,7 +186,9 @@ public final class ScenarioRunner {
                 log(label, change + " done");
             } catch (RuntimeException e) {
                 log(label, change + " FAILED: " + e);
+                failures.add(new RecordedChangeReplayResult(changes.get(i), e));
             }
         }
+        return failures;
     }
 }

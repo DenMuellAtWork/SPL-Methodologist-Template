@@ -65,8 +65,9 @@ public final class ConflictDetection {
      *
      * @param a the first recorded scenario, e.g. R1
      * @param b the second recorded scenario, e.g. R7
+     * @return whether a change of a and a change of b change the same existing element
      */
-    public static void printConflicts(RecordingScenarioTest a, RecordingScenarioTest b) {
+    public static boolean printConflicts(RecordingScenarioTest a, RecordingScenarioTest b) {
         System.out.println("Conflicts of " + a.name() + " and " + b.name() + " (both change the same existing element):");
         boolean foundConflict = false;
 
@@ -92,6 +93,7 @@ public final class ConflictDetection {
         for (RecordingScenarioTest scenario : List.of(a, b)) {
             System.out.println("  created by " + scenario.name() + " (no conflict possible): " + scenario.ids().describe(scenario.created()));
         }
+        return foundConflict;
     }
 
     /**

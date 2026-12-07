@@ -1,6 +1,7 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -179,35 +180,38 @@ public abstract class KARaceIngTestBase {
 
     @AfterEach
     public void disposeVsum(TestInfo testInfo) {
-        if (vsum != null) {
-            // the rule must hold after every evolution step: every artefact corresponds to a feature
-            List<String> without = artefactsWithoutFeature();
-            // the configurations are checked against the feature model after every evolution step and the result
-            // is recorded (it is asserted by the tests that expect a certain result)
-            if (oclEnabled()) {
-                FeatureModelConstraints.Report report = checkConfigurations();
-                System.out.println("[VitruvOCL] " + testInfo.getDisplayName() + ": " + report.summary());
-            }
-            vsum.dispose();
-            org.junit.jupiter.api.Assertions.assertTrue(without.isEmpty(), "artefacts without feature after the test: " + without);
-            if (snapshotsEnabled()) {
-                Path target = Path.of(System.getProperty(SNAPSHOT_PROPERTY), getClass().getSimpleName() + "." + testInfo.getTestMethod().get().getName());
-                copyFolder(storageFolder, target);
-                try {
-                    Files.writeString(target.resolve("propagation.json"), "[" + String.join(",\n", propagationLog) + "]");
-                    if (lastConfigurationCheck != null) {
-                        Files.writeString(target.resolve("ocl.json"), lastConfigurationCheck.toJson());
-                    }
-                    if (!constraintStore.changes().isEmpty() || !recordedChecks.isEmpty()) {
-                        Files.writeString(target.resolve("constraints.json"), "{\"changes\":" + constraintStore.changesJson() + ",\"checks\":["
-                                + recordedChecks.stream().map(c -> "{\"label\":" + ConstraintStore.json(c[0]) + ",\"report\":" + c[1] + "}")
-                                        .collect(Collectors.joining(",")) + "]}");
-                    }
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
+        if (vsum == null) {
+            return;
+        }
+
+        // the rule must hold after every evolution step: every artefact corresponds to a feature
+        List<String> without = artefactsWithoutFeature();
+        assertTrue(without.isEmpty(), "artefacts without feature after the test: " + without);
+        // the configurations are checked against the feature model after every evolution step and the result
+        // is recorded (it is asserted by the tests that expect a certain result)
+        if (oclEnabled()) {
+            FeatureModelConstraints.Report report = checkConfigurations();
+            System.out.println("[VitruvOCL] " + testInfo.getDisplayName() + ": " + report.summary());
+        }
+        vsum.dispose();
+        if (snapshotsEnabled()) {
+            Path target = Path.of(System.getProperty(SNAPSHOT_PROPERTY), getClass().getSimpleName() + "." + testInfo.getTestMethod().get().getName());
+            copyFolder(storageFolder, target);
+            try {
+                Files.writeString(target.resolve("propagation.json"), "[" + String.join(",\n", propagationLog) + "]");
+                if (lastConfigurationCheck != null) {
+                    Files.writeString(target.resolve("ocl.json"), lastConfigurationCheck.toJson());
                 }
+                if (!constraintStore.changes().isEmpty() || !recordedChecks.isEmpty()) {
+                    Files.writeString(target.resolve("constraints.json"), "{\"changes\":" + constraintStore.changesJson() + ",\"checks\":["
+                            + recordedChecks.stream().map(c -> "{\"label\":" + ConstraintStore.json(c[0]) + ",\"report\":" + c[1] + "}")
+                                    .collect(Collectors.joining(",")) + "]}");
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
             }
         }
+        
     }
 
     private static void copyFolder(Path source, Path target) {

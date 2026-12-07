@@ -138,6 +138,8 @@ public class RecordingScenarioTest extends ReportScenarioTest {
                 for (PropagatedChange change : propagated) {
                     change.getOriginalChange().getUserInteractions().forEach(interaction -> {
                         if (interaction instanceof MultipleChoiceSingleSelectionUserInteraction dialog) {
+                            System.out.println(dialog);
+                            System.out.println("Chose alternative " + dialog.getChoices().get(dialog.getSelectedIndex()));
                             dialogs.add(dialog);
                         }
                     });

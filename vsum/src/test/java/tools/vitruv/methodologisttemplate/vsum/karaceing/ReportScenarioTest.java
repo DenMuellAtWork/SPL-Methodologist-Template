@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
@@ -67,6 +69,22 @@ import tools.vitruv.methodologisttemplate.model.thermal.ThermalComponent;
  * inventory model are not part of the VSUM: steps on them are documented, not executed.
  */
 public class ReportScenarioTest extends KARaceIngTestBase {
+
+    /**
+     * The postconditions of the scenarios by their name in the report (R10 has none): what holds after the scenario, checked on
+     * any VSUM on which the scenario was executed or its recording replayed. Example:
+     * {@code POSTCONDITIONS.get("R1").accept(test);}
+     */
+    public static final Map<String, Consumer<ReportScenarioTest>> POSTCONDITIONS = Map.of(
+            "R1", ReportScenarioTest::assertScenario1Postconditions,
+            "R2", ReportScenarioTest::assertScenario2Postconditions,
+            "R3", ReportScenarioTest::assertScenario3Postconditions,
+            "R4", ReportScenarioTest::assertScenario4Postconditions,
+            "R5", ReportScenarioTest::assertScenario5Postconditions,
+            "R6", ReportScenarioTest::assertScenario6Postconditions,
+            "R7", ReportScenarioTest::assertScenario7Postconditions,
+            "R8", ReportScenarioTest::assertScenario8Postconditions,
+            "R9", ReportScenarioTest::assertScenario9Postconditions);
 
     @BeforeEach
     public void loadInitialState(@TempDir Path storageFolder) {
@@ -175,16 +193,9 @@ public class ReportScenarioTest extends KARaceIngTestBase {
 
         // step 1: Project Manager - requirement "brake discs must be vented" (mapped to HydraulicBrakes)
         addRequirement("ANF-R01", "Brake discs must be vented (weight reduction and cooling)");
-        assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "des.cad").contains("FrontBrakeDisc"));
-        assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "karaceing.bom").contains("DES-FrontBrakeDisc"));
-        assertNotified("Design Engineer", "New requirement ANF-R01", "HydraulicBrakes");
-        assertNotified("Procurement Manager", "New requirement ANF-R01");
 
         // the Project Manager records the decision in the brake specification
         change(List.of(Brakesystem.class), view -> ((BrakeDisk) get(root(view, Brakesystem.class), "FrontBrakeDisk")).setVentilated(true));
-        assertEquals("vented", bomValue("DES-FrontBrakeDisc", "specification"), "AR1: the BOM orders vented discs");
-        assertNotified("Procurement Manager", "DES-FrontBrakeDisc", "specification solid -> vented", "ANF-R01");
-        assertNotified("Design Engineer", "requires FrontBrakeDisk to be ventilated", "has no ventilation holes");
         assertEquals("false", simParameter("FrontBrakeDiscModel", "ventilated"), "the simulation follows the CAD model, not the specification");
 
         // step 4: Design Engineer adds six ventilation holes to the solid disc
@@ -207,10 +218,28 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             disc.getChildren().add(cut);
         });
         // step 5: propagated to the simulation (K1) and the BOM (K4)
-        assertEquals("true", simParameter("FrontBrakeDiscModel", "ventilated"));
+        // depends on the state before the scenario
         assertTrue(number(simParameter("FrontBrakeDiscModel", "mass")) < number(massBefore), "lighter disc");
         assertTrue(number(bomValue("DES-FrontBrakeDisc", "mass")) < number(massBefore) + 1e-3);
-        String sim = assertNotified("Simulation Engineer", "FrontBrakeDiscModel", "mass " + massBefore + " -> ", "inertia", "heatCapacity", "ventilated false -> true");
+        assertNotified("Simulation Engineer", "FrontBrakeDiscModel", "mass " + massBefore + " -> ");
+        assertScenario1Postconditions();
+    }
+
+    /**
+     * What holds after R1, independent of the state before the scenario (the values that are compared with it stay in the
+     * scenario): the requirement is traced to the CAD disc and the BOM item, the BOM orders vented discs, the simulation
+     * follows the CAD model, and the stakeholders were notified. Can be called on any VSUM on which R1 was replayed.
+     */
+    public void assertScenario1Postconditions() {
+        assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "des.cad").contains("FrontBrakeDisc"));
+        assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "karaceing.bom").contains("DES-FrontBrakeDisc"));
+        assertNotified("Design Engineer", "New requirement ANF-R01", "HydraulicBrakes");
+        assertNotified("Procurement Manager", "New requirement ANF-R01");
+        assertEquals("vented", bomValue("DES-FrontBrakeDisc", "specification"), "AR1: the BOM orders vented discs");
+        assertNotified("Procurement Manager", "DES-FrontBrakeDisc", "specification solid -> vented", "ANF-R01");
+        assertNotified("Design Engineer", "requires FrontBrakeDisk to be ventilated", "has no ventilation holes");
+        assertEquals("true", simParameter("FrontBrakeDiscModel", "ventilated"));
+        String sim = assertNotified("Simulation Engineer", "FrontBrakeDiscModel", "inertia", "heatCapacity", "ventilated false -> true");
         assertTrue(sim.contains("ANF-R01"), "change origin: the requirement");
         assertNotified("Kinematics Engineer", "FrontBrakeDisc", "difference");
         assertNotified("Aerodynamics Engineer", "FrontBrakeDisc", "CFD");
@@ -238,8 +267,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
         answerRemainingDialogsWithDefaults();
 
         addRequirement("ANF-R02", "The brake calipers must be two-piece instead of monobloc (cost, maintainability)");
-        assertNotified("Design Engineer", "New requirement ANF-R02", "Vitruvius cannot infer");
-        assertTrue(correspondingNames("prj.requirements", "ANF-R02", "requirement", "des.cad").contains("FrontBrakeCaliper"));
 
         change(List.of(CADDocument.class), view -> {
             CADDocument des = root(view, CADDocument.class, "DES");
@@ -250,6 +277,25 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             Box bracket = get(caliper, "FrontCaliperMountingBracket");
             bracket.setX(0.012);
         });
+
+        // steps 6-7: the Electrical Engineer adapts the sensor; the part number reaches the BOM (K11)
+        change(List.of(ElectricalDesign.class), view -> ((Device) get(root(view, ElectricalDesign.class), "FrontCaliperTemperatureSensor")).setPartNumber("TS-110"));
+
+        // the Project Manager updates the brake specification: now consistent with CAD and BOM
+        int before = notificationsTo("Design Engineer").size();
+        change(List.of(Brakesystem.class), view -> ((BrakeCaliper) get(root(view, Brakesystem.class), "FrontBrakeCaliper")).setSpecificationType("two-piece"));
+        assertEquals(before, notificationsTo("Design Engineer").size(), "CAD already matches the specification");
+        assertScenario2Postconditions();
+    }
+
+    /**
+     * What holds after R2: the requirement is traced to the CAD caliper, the BOM has items for the two halves and no item for
+     * the monobloc housing, the caliper is two-piece in the BOM, the part number of the sensor reached the BOM, and the
+     * stakeholders were notified. Can be called on any VSUM on which R2 was replayed.
+     */
+    public void assertScenario2Postconditions() {
+        assertNotified("Design Engineer", "New requirement ANF-R02", "Vitruvius cannot infer");
+        assertTrue(correspondingNames("prj.requirements", "ANF-R02", "requirement", "des.cad").contains("FrontBrakeCaliper"));
         readBom(bom -> {
             assertNotNull(find(bom, "DES-FrontCaliperInnerHalf"), "BOM item for the inner half");
             assertNotNull(find(bom, "DES-FrontCaliperOuterHalf"), "BOM item for the outer half");
@@ -262,16 +308,8 @@ public class ReportScenarioTest extends KARaceIngTestBase {
         assertNotified("Electrical Engineer", "FrontCaliperTemperatureSensor", "FrontCaliperMountingBracket", "x 0.0 -> 0.012");
         assertNotified("Validation Engineer", "BrakeAssemblyBuild");
         assertNotified("Project Manager", "two-piece caliper", "says 'monobloc'");
-
-        // steps 6-7: the Electrical Engineer adapts the sensor; the part number reaches the BOM (K11)
-        change(List.of(ElectricalDesign.class), view -> ((Device) get(root(view, ElectricalDesign.class), "FrontCaliperTemperatureSensor")).setPartNumber("TS-110"));
         assertEquals("TS-110", bomValue("ELEC-FrontCaliperTemperatureSensor", "partNumber"));
         assertNotified("Procurement Manager", "ELEC-FrontCaliperTemperatureSensor", "partNumber TS-100 -> TS-110");
-
-        // the Project Manager updates the brake specification: now consistent with CAD and BOM
-        int before = notificationsTo("Design Engineer").size();
-        change(List.of(Brakesystem.class), view -> ((BrakeCaliper) get(root(view, Brakesystem.class), "FrontBrakeCaliper")).setSpecificationType("two-piece"));
-        assertEquals(before, notificationsTo("Design Engineer").size(), "CAD already matches the specification");
     }
 
     // ------------------------------------------------------------------ R3
@@ -300,13 +338,35 @@ public class ReportScenarioTest extends KARaceIngTestBase {
                 }
             }
         });
+        // transient: the Thermodynamics Engineer reruns the analysis below
+        read(List.of(ThermalAnalysisModel.class), view -> {
+            AnalysisCase analysis = get(root(view, ThermalAnalysisModel.class), "CaliperPistonTemperatureAnalysis");
+            assertFalse(analysis.isPassed(), "the analysis is outdated");
+            return null;
+        });
+
+        // the Thermodynamics Engineer reruns the analysis: lower temperature limit for the steel piston
+        change(List.of(ThermalAnalysisModel.class), view -> {
+            ThermalComponent piston = get(root(view, ThermalAnalysisModel.class), "FrontCaliperPistonThermalModel");
+            piston.setTemperatureLimit(300.0);
+            AnalysisCase analysis = get(root(view, ThermalAnalysisModel.class), "CaliperPistonTemperatureAnalysis");
+            analysis.setPassed(true);
+            analysis.setResult("piston temperature 290 C < limit 300 C");
+        });
+        assertScenario3Postconditions();
+    }
+
+    /**
+     * What holds after R3: supplier and material of the piston reached the thermal model (with the material data of steel),
+     * the CAD and the BOM, the expected result of the validation test uses the new temperature limit, and the stakeholders
+     * were notified. Can be called on any VSUM on which R3 was replayed.
+     */
+    public void assertScenario3Postconditions() {
         read(List.of(ThermalAnalysisModel.class), view -> {
             ThermalComponent piston = get(root(view, ThermalAnalysisModel.class), "FrontCaliperPistonThermalModel");
             assertEquals("PistonSupplier B", piston.getSupplier());
             assertEquals("Steel", piston.getMaterial());
             assertEquals(45.0, piston.getThermalConductivity(), 1e-9, "material data of steel");
-            AnalysisCase analysis = get(root(view, ThermalAnalysisModel.class), "CaliperPistonTemperatureAnalysis");
-            assertFalse(analysis.isPassed(), "the analysis is outdated");
             return null;
         });
         read(List.of(CADDocument.class), view -> {
@@ -318,15 +378,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
         assertNotified("Validation Engineer", "DES-FrontCaliperPiston", "BrakeAssemblyBuild");
         assertNotified("Design Engineer", "FrontCaliperPiston", "Titanium -> Steel");
         assertTrue(number(bomValue("DES-FrontCaliperPiston", "mass")) > 0.04, "the steel piston is heavier (mass derived from the CAD)");
-
-        // the Thermodynamics Engineer reruns the analysis: lower temperature limit for the steel piston
-        change(List.of(ThermalAnalysisModel.class), view -> {
-            ThermalComponent piston = get(root(view, ThermalAnalysisModel.class), "FrontCaliperPistonThermalModel");
-            piston.setTemperatureLimit(300.0);
-            AnalysisCase analysis = get(root(view, ThermalAnalysisModel.class), "CaliperPistonTemperatureAnalysis");
-            analysis.setPassed(true);
-            analysis.setResult("piston temperature 290 C < limit 300 C");
-        });
         read(List.of(TestBenchConfiguration.class), view -> {
             TestCase test = get(root(view, TestBenchConfiguration.class), "CaliperPistonTemperatureTest");
             assertEquals("FrontCaliperPistonThermalModel temperature <= 300.0 C", test.getSteps().get(0).getExpectedResult());
@@ -354,6 +405,19 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             Requirement anf217 = get(root(view, RequirementsSpecification.class), "ANF-217");
             anf217.getAllowedValues().remove("Titanium");
         });
+
+        change(List.of(CADDocument.class), view -> {
+            CADDocument des = root(view, CADDocument.class, "DES");
+            ((Box) get(des, "BrakePedalPart")).setMaterial(material(des, "Aluminium"));
+        });
+        assertScenario4Postconditions();
+    }
+
+    /**
+     * What holds after R4: the pass criterion of the compliance test follows the requirement, the BOM item of the pedal is
+     * made of aluminium, and the stakeholders were notified. Can be called on any VSUM on which R4 was replayed.
+     */
+    public void assertScenario4Postconditions() {
         assertNotified("Design Engineer", "ANF-217", "now allows {Steel, Aluminium}", "BrakePedalPart (Titanium");
         assertNotified("Procurement Manager", "ANF-217", "DES-BrakePedalPart (Titanium)", "order a compliant part");
         assertNotified("Validation Engineer", "BrakePedalMaterialCompliance", "material in {Steel, Aluminium} (ANF-217)");
@@ -361,11 +425,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             TestCase test = get(root(view, TestBenchConfiguration.class), "BrakePedalMaterialCompliance");
             assertEquals("material in {Steel, Aluminium} (ANF-217)", test.getPassCriterion());
             return null;
-        });
-
-        change(List.of(CADDocument.class), view -> {
-            CADDocument des = root(view, CADDocument.class, "DES");
-            ((Box) get(des, "BrakePedalPart")).setMaterial(material(des, "Aluminium"));
         });
         assertEquals("Aluminium", bomValue("DES-BrakePedalPart", "material"));
         assertNotified("Procurement Manager", "DES-BrakePedalPart", "material Titanium -> Aluminium");
@@ -390,6 +449,15 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             Assembly guards = get(root(view, CADDocument.class, "DES"), "DrivetrainGuards");
             guards.getChildren().remove(get(guards, "ScatterShield"));
         });
+        assertScenario5Postconditions();
+    }
+
+    /**
+     * What holds after R5: the Design Engineer was told which requirements the removal violates, the Validation Engineer
+     * that the compliance check is affected, and the traces of the removed elements are gone. Can be called on any VSUM on
+     * which R5 was replayed.
+     */
+    public void assertScenario5Postconditions() {
         String violation = assertNotified("Design Engineer", "Removing", "ScatterShield", "violates", "ANF-259");
         assertTrue(violation.contains("ANF-263"), violation);
         assertTrue(notificationsTo("Design Engineer").stream().anyMatch(n -> n.contains("ANF-260")), "requirement of the steel variant");
@@ -420,7 +488,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
         answerRemainingDialogsWithDefaults();
 
         addRequirement("ANF-R06", "ABS and brake over-travel switch shall be integrated into one brake system component");
-        assertNotified("Electrical Engineer", "New requirement ANF-R06", "BOTSSwitch");
 
         change(List.of(ElectricalDesign.class), view -> {
             ElectricalDesign elec = root(view, ElectricalDesign.class);
@@ -436,6 +503,17 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             Circuit sdc = get(elec, "ShutdownCircuit");
             sdc.getElements().remove(get(sdc, "BOTSSwitch"));
         });
+        assertScenario6Postconditions();
+    }
+
+    /**
+     * What holds after R6: the Simulink model has a block for the integrated unit with its signal parameters and no blocks
+     * for the separate components, the correspondences and features (the BOTS requirements trace to the integrated unit)
+     * are updated, and the BOM has an item for the integrated unit and none for the separate devices. Can be called on any
+     * VSUM on which R6 was replayed.
+     */
+    public void assertScenario6Postconditions() {
+        assertNotified("Electrical Engineer", "New requirement ANF-R06", "BOTSSwitch");
         read(List.of(SimulinkModel.class), view -> {
             SimulinkModel sim = root(view, SimulinkModel.class);
             Block unit = get(sim, "IntegratedBrakeControlUnit");
@@ -482,6 +560,14 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             pads.setWearWarning(true);
             ((BrakeDisk) get(brake, "FrontBrakeDisk")).setBrakeDiskThicknessInMM(3);
         });
+        assertScenario7Postconditions();
+    }
+
+    /**
+     * What holds after R7: the wear reached the brake model of the simulation, and the Simulation Engineer and the Project
+     * Manager were notified. Can be called on any VSUM on which R7 was replayed.
+     */
+    public void assertScenario7Postconditions() {
         assertEquals("5", simParameter("FrontBrakePadModel", "padThickness"));
         assertEquals("true", simParameter("FrontBrakePadModel", "wearWarning"));
         assertEquals("3", simParameter("FrontBrakeDiscModel", "discThickness"));
@@ -514,6 +600,15 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             intermediate.setLabel("IntermediateTyres");
             wheels.getChildren().add(intermediate);
         });
+        assertScenario8Postconditions();
+    }
+
+    /**
+     * What holds after R8: the new optional feature exists and is added unselected to the configuration, the tyre model of
+     * the simulation has a parameter set initialised from the slick and rain tyres, and the stakeholders were notified. Can
+     * be called on any VSUM on which R8 was replayed.
+     */
+    public void assertScenario8Postconditions() {
         assertNotNull(read(List.of(UVLModel.class), view -> KARaceIngUtil.findFeature(root(view, UVLModel.class), "IntermediateTyres")));
         assertAddedUnselected("EV3", "IntermediateTyres");
         assertEquals("1.4", simParameter("IntermediateTyres", "grip"), "mean of slick (1.6) and rain (1.2) tyres");
@@ -538,7 +633,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
         answerRemainingDialogsWithDefaults();
 
         addRequirement("ANF-R09", "Brake pedal over-travel shall be detected and a warning shown to the driver");
-        assertNotified("Electrical Engineer", "New requirement ANF-R09", "BOTSSwitch");
 
         change(List.of(ElectricalDesign.class), view -> ((Circuit) get(root(view, ElectricalDesign.class), "BrakeSensors")).getElements()
                 .add(device("BOTSTravelSensor", DeviceKind.SENSOR, "BTS-1", "PedalTravel", "bots_pedal_travel", "Warning", "bots_warning")));
@@ -547,13 +641,23 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             assertTrue(block.getParameters().stream().anyMatch(p -> "signal:Warning".equals(p.getName()) && "bots_warning".equals(p.getValue())));
             return null;
         });
-        assertNotified("Simulation Engineer", "BOTSTravelSensor", "signal:PedalTravel");
 
         // a changed signal of the sensor reaches the simulation (AR11)
         change(List.of(ElectricalDesign.class), view -> {
             Device sensor = get(root(view, ElectricalDesign.class), "BOTSTravelSensor");
             sensor.getPins().stream().filter(p -> "Warning".equals(p.getName())).findFirst().orElseThrow().setSignal("bots_overtravel_warning");
         });
+        assertScenario9Postconditions();
+    }
+
+    /**
+     * What holds after R9: the Simulink model has a block for the sensor whose signal reflects the changed pin, and the
+     * Electrical Engineer and the Simulation Engineer were notified. (That the block first had the signal
+     * {@code bots_warning} is checked in the scenario.) Can be called on any VSUM on which R9 was replayed.
+     */
+    public void assertScenario9Postconditions() {
+        assertNotified("Electrical Engineer", "New requirement ANF-R09", "BOTSSwitch");
+        assertNotified("Simulation Engineer", "BOTSTravelSensor", "signal:PedalTravel");
         assertEquals("bots_overtravel_warning", simParameter("BOTSTravelSensor", "signal:Warning"));
         assertNotified("Simulation Engineer", "signal:Warning bots_warning -> bots_overtravel_warning");
     }
