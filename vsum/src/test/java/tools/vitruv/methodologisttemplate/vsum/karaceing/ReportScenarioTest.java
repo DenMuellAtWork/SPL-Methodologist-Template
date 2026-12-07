@@ -86,6 +86,22 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             "R8", ReportScenarioTest::assertScenario8Postconditions,
             "R9", ReportScenarioTest::assertScenario9Postconditions);
 
+    /**
+     * The state part of the postconditions of the scenarios (see {@link #POSTCONDITIONS}): only what the models contain, not the
+     * notifications and correspondences. These can be checked where no reactions run, e.g. after applying recorded transactions
+     * with the Transaction Manager. Example: {@code STATE_POSTCONDITIONS.get("R1").accept(test);}
+     */
+    public static final Map<String, Consumer<ReportScenarioTest>> STATE_POSTCONDITIONS = Map.of(
+            "R1", ReportScenarioTest::assertScenario1StatePostconditions,
+            "R2", ReportScenarioTest::assertScenario2StatePostconditions,
+            "R3", ReportScenarioTest::assertScenario3StatePostconditions,
+            "R4", ReportScenarioTest::assertScenario4StatePostconditions,
+            "R5", ReportScenarioTest::assertScenario5StatePostconditions,
+            "R6", ReportScenarioTest::assertScenario6StatePostconditions,
+            "R7", ReportScenarioTest::assertScenario7StatePostconditions,
+            "R8", ReportScenarioTest::assertScenario8StatePostconditions,
+            "R9", ReportScenarioTest::assertScenario9StatePostconditions);
+
     @BeforeEach
     public void loadInitialState(@TempDir Path storageFolder) {
         // initial state of the product line: the persisted VSUM in src/test/resources/initialstate
@@ -231,14 +247,31 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * follows the CAD model, and the stakeholders were notified. Can be called on any VSUM on which R1 was replayed.
      */
     public void assertScenario1Postconditions() {
+        assertScenario1StatePostconditions();
+        assertScenario1ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario1Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario1StatePostconditions() {
+        assertEquals("vented", bomValue("DES-FrontBrakeDisc", "specification"), "AR1: the BOM orders vented discs");
+        assertEquals("true", simParameter("FrontBrakeDiscModel", "ventilated"));
+    }
+
+    /**
+     * The part of {@link #assertScenario1Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario1ReactionPostconditions() {
         assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "des.cad").contains("FrontBrakeDisc"));
         assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "karaceing.bom").contains("DES-FrontBrakeDisc"));
         assertNotified("Design Engineer", "New requirement ANF-R01", "HydraulicBrakes");
         assertNotified("Procurement Manager", "New requirement ANF-R01");
-        assertEquals("vented", bomValue("DES-FrontBrakeDisc", "specification"), "AR1: the BOM orders vented discs");
         assertNotified("Procurement Manager", "DES-FrontBrakeDisc", "specification solid -> vented", "ANF-R01");
         assertNotified("Design Engineer", "requires FrontBrakeDisk to be ventilated", "has no ventilation holes");
-        assertEquals("true", simParameter("FrontBrakeDiscModel", "ventilated"));
         String sim = assertNotified("Simulation Engineer", "FrontBrakeDiscModel", "inertia", "heatCapacity", "ventilated false -> true");
         assertTrue(sim.contains("ANF-R01"), "change origin: the requirement");
         assertNotified("Kinematics Engineer", "FrontBrakeDisc", "difference");
@@ -294,8 +327,16 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * stakeholders were notified. Can be called on any VSUM on which R2 was replayed.
      */
     public void assertScenario2Postconditions() {
-        assertNotified("Design Engineer", "New requirement ANF-R02", "Vitruvius cannot infer");
-        assertTrue(correspondingNames("prj.requirements", "ANF-R02", "requirement", "des.cad").contains("FrontBrakeCaliper"));
+        assertScenario2StatePostconditions();
+        assertScenario2ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario2Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario2StatePostconditions() {
         readBom(bom -> {
             assertNotNull(find(bom, "DES-FrontCaliperInnerHalf"), "BOM item for the inner half");
             assertNotNull(find(bom, "DES-FrontCaliperOuterHalf"), "BOM item for the outer half");
@@ -304,11 +345,20 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             assertEquals("Aluminium", bomValue(bom, "DES-FrontCaliperInnerHalf", "material"));
             return null;
         });
+        assertEquals("TS-110", bomValue("ELEC-FrontCaliperTemperatureSensor", "partNumber"));
+    }
+
+    /**
+     * The part of {@link #assertScenario2Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario2ReactionPostconditions() {
+        assertNotified("Design Engineer", "New requirement ANF-R02", "Vitruvius cannot infer");
+        assertTrue(correspondingNames("prj.requirements", "ANF-R02", "requirement", "des.cad").contains("FrontBrakeCaliper"));
         assertNotified("Procurement Manager", "DES-FrontBrakeCaliper", "monobloc -> two-piece");
         assertNotified("Electrical Engineer", "FrontCaliperTemperatureSensor", "FrontCaliperMountingBracket", "x 0.0 -> 0.012");
         assertNotified("Validation Engineer", "BrakeAssemblyBuild");
         assertNotified("Project Manager", "two-piece caliper", "says 'monobloc'");
-        assertEquals("TS-110", bomValue("ELEC-FrontCaliperTemperatureSensor", "partNumber"));
         assertNotified("Procurement Manager", "ELEC-FrontCaliperTemperatureSensor", "partNumber TS-100 -> TS-110");
     }
 
@@ -362,6 +412,16 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * were notified. Can be called on any VSUM on which R3 was replayed.
      */
     public void assertScenario3Postconditions() {
+        assertScenario3StatePostconditions();
+        assertScenario3ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario3Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario3StatePostconditions() {
         read(List.of(ThermalAnalysisModel.class), view -> {
             ThermalComponent piston = get(root(view, ThermalAnalysisModel.class), "FrontCaliperPistonThermalModel");
             assertEquals("PistonSupplier B", piston.getSupplier());
@@ -374,15 +434,22 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             assertEquals("Steel", piston.getMaterial().getName(), "AR6: CAD material follows the BOM");
             return null;
         });
-        assertNotified("Thermodynamics Engineer", "DES-FrontCaliperPiston", "supplier PistonSupplier A -> PistonSupplier B", "CaliperPistonTemperatureAnalysis");
-        assertNotified("Validation Engineer", "DES-FrontCaliperPiston", "BrakeAssemblyBuild");
-        assertNotified("Design Engineer", "FrontCaliperPiston", "Titanium -> Steel");
         assertTrue(number(bomValue("DES-FrontCaliperPiston", "mass")) > 0.04, "the steel piston is heavier (mass derived from the CAD)");
         read(List.of(TestBenchConfiguration.class), view -> {
             TestCase test = get(root(view, TestBenchConfiguration.class), "CaliperPistonTemperatureTest");
             assertEquals("FrontCaliperPistonThermalModel temperature <= 300.0 C", test.getSteps().get(0).getExpectedResult());
             return null;
         });
+    }
+
+    /**
+     * The part of {@link #assertScenario3Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario3ReactionPostconditions() {
+        assertNotified("Thermodynamics Engineer", "DES-FrontCaliperPiston", "supplier PistonSupplier A -> PistonSupplier B", "CaliperPistonTemperatureAnalysis");
+        assertNotified("Validation Engineer", "DES-FrontCaliperPiston", "BrakeAssemblyBuild");
+        assertNotified("Design Engineer", "FrontCaliperPiston", "Titanium -> Steel");
         assertNotified("Validation Engineer", "temperature limit", "350.0 -> 300.0", "CaliperPistonTemperatureTest");
     }
 
@@ -418,15 +485,32 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * made of aluminium, and the stakeholders were notified. Can be called on any VSUM on which R4 was replayed.
      */
     public void assertScenario4Postconditions() {
-        assertNotified("Design Engineer", "ANF-217", "now allows {Steel, Aluminium}", "BrakePedalPart (Titanium");
-        assertNotified("Procurement Manager", "ANF-217", "DES-BrakePedalPart (Titanium)", "order a compliant part");
-        assertNotified("Validation Engineer", "BrakePedalMaterialCompliance", "material in {Steel, Aluminium} (ANF-217)");
+        assertScenario4StatePostconditions();
+        assertScenario4ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario4Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario4StatePostconditions() {
         read(List.of(TestBenchConfiguration.class), view -> {
             TestCase test = get(root(view, TestBenchConfiguration.class), "BrakePedalMaterialCompliance");
             assertEquals("material in {Steel, Aluminium} (ANF-217)", test.getPassCriterion());
             return null;
         });
         assertEquals("Aluminium", bomValue("DES-BrakePedalPart", "material"));
+    }
+
+    /**
+     * The part of {@link #assertScenario4Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario4ReactionPostconditions() {
+        assertNotified("Design Engineer", "ANF-217", "now allows {Steel, Aluminium}", "BrakePedalPart (Titanium");
+        assertNotified("Procurement Manager", "ANF-217", "DES-BrakePedalPart (Titanium)", "order a compliant part");
+        assertNotified("Validation Engineer", "BrakePedalMaterialCompliance", "material in {Steel, Aluminium} (ANF-217)");
         assertNotified("Procurement Manager", "DES-BrakePedalPart", "material Titanium -> Aluminium");
         assertNotified("Project Manager", "BrakePedalPart", "complies with ANF-217");
     }
@@ -458,6 +542,24 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * which R5 was replayed.
      */
     public void assertScenario5Postconditions() {
+        assertScenario5StatePostconditions();
+        assertScenario5ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario5Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario5StatePostconditions() {
+        // none: R5 removes an element; what the reactions make of it are notifications and the removal of traces
+    }
+
+    /**
+     * The part of {@link #assertScenario5Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario5ReactionPostconditions() {
         String violation = assertNotified("Design Engineer", "Removing", "ScatterShield", "violates", "ANF-259");
         assertTrue(violation.contains("ANF-263"), violation);
         assertTrue(notificationsTo("Design Engineer").stream().anyMatch(n -> n.contains("ANF-260")), "requirement of the steel variant");
@@ -513,7 +615,16 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * VSUM on which R6 was replayed.
      */
     public void assertScenario6Postconditions() {
-        assertNotified("Electrical Engineer", "New requirement ANF-R06", "BOTSSwitch");
+        assertScenario6StatePostconditions();
+        assertScenario6ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario6Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario6StatePostconditions() {
         read(List.of(SimulinkModel.class), view -> {
             SimulinkModel sim = root(view, SimulinkModel.class);
             Block unit = get(sim, "IntegratedBrakeControlUnit");
@@ -524,12 +635,6 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             assertNull(find(sim, "BOTSSwitchLogic"), "the separate BOTS block is removed");
             return null;
         });
-        assertNotified("Simulation Engineer", "New block", "IntegratedBrakeControlUnit", "signal:BOTSState");
-        assertTrue(correspondingNames("elec.electrical", "IntegratedBrakeControlUnit", "overlap", "sim.simulink").contains("IntegratedBrakeControlUnit"));
-        assertEquals(List.of("BrakeOverTravelSwitch"), featuresOf("elec.electrical", "IntegratedBrakeControlUnit"));
-        assertTrue(correspondingNames("prj.requirements", "ANF-221", "requirement", "elec.electrical").contains("IntegratedBrakeControlUnit"),
-                "the BOTS requirements trace to the integrated unit");
-        assertNotNotified("Electrical Engineer", "Removing ShutdownCircuit/BOTSSwitch");
         // the integrated unit is ordered like the sensors of the circuit, the items of the removed devices are deleted (1:1)
         readBom(bom -> {
             assertNotNull(find(bom, "ELEC-IntegratedBrakeControlUnit"));
@@ -537,6 +642,20 @@ public class ReportScenarioTest extends KARaceIngTestBase {
             assertNull(find(bom, "ELEC-BOTSSwitch"));
             return null;
         });
+    }
+
+    /**
+     * The part of {@link #assertScenario6Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario6ReactionPostconditions() {
+        assertNotified("Electrical Engineer", "New requirement ANF-R06", "BOTSSwitch");
+        assertNotified("Simulation Engineer", "New block", "IntegratedBrakeControlUnit", "signal:BOTSState");
+        assertTrue(correspondingNames("elec.electrical", "IntegratedBrakeControlUnit", "overlap", "sim.simulink").contains("IntegratedBrakeControlUnit"));
+        assertEquals(List.of("BrakeOverTravelSwitch"), featuresOf("elec.electrical", "IntegratedBrakeControlUnit"));
+        assertTrue(correspondingNames("prj.requirements", "ANF-221", "requirement", "elec.electrical").contains("IntegratedBrakeControlUnit"),
+                "the BOTS requirements trace to the integrated unit");
+        assertNotNotified("Electrical Engineer", "Removing ShutdownCircuit/BOTSSwitch");
     }
 
     // ------------------------------------------------------------------ R7
@@ -568,9 +687,26 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * Manager were notified. Can be called on any VSUM on which R7 was replayed.
      */
     public void assertScenario7Postconditions() {
+        assertScenario7StatePostconditions();
+        assertScenario7ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario7Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario7StatePostconditions() {
         assertEquals("5", simParameter("FrontBrakePadModel", "padThickness"));
         assertEquals("true", simParameter("FrontBrakePadModel", "wearWarning"));
         assertEquals("3", simParameter("FrontBrakeDiscModel", "discThickness"));
+    }
+
+    /**
+     * The part of {@link #assertScenario7Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario7ReactionPostconditions() {
         assertNotified("Simulation Engineer", "Wear of FrontBrakePads", "padThickness 8 -> 5");
         assertNotified("Simulation Engineer", "FrontBrakeDiscModel", "discThickness 4 -> 3");
         assertNotified("Project Manager", "Wear of FrontBrakeDisk", "minimum thickness", "requirements traced to FrontBrakeDisk");
@@ -609,10 +745,27 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * be called on any VSUM on which R8 was replayed.
      */
     public void assertScenario8Postconditions() {
+        assertScenario8StatePostconditions();
+        assertScenario8ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario8Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario8StatePostconditions() {
         assertNotNull(read(List.of(UVLModel.class), view -> KARaceIngUtil.findFeature(root(view, UVLModel.class), "IntermediateTyres")));
         assertAddedUnselected("EV3", "IntermediateTyres");
         assertEquals("1.4", simParameter("IntermediateTyres", "grip"), "mean of slick (1.6) and rain (1.2) tyres");
         assertEquals("0.0175", simParameter("IntermediateTyres", "rollingResistance"));
+    }
+
+    /**
+     * The part of {@link #assertScenario8Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario8ReactionPostconditions() {
         assertNotified("Simulation Engineer", "New parameter set", "IntermediateTyres", "DryTyreParameterSet, WetTyreParameterSet");
         assertNotified("Project Manager", "IntermediateTyres", "Performance analyses");
     }
@@ -656,9 +809,26 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * {@code bots_warning} is checked in the scenario.) Can be called on any VSUM on which R9 was replayed.
      */
     public void assertScenario9Postconditions() {
+        assertScenario9StatePostconditions();
+        assertScenario9ReactionPostconditions();
+    }
+
+    /**
+     * The part of {@link #assertScenario9Postconditions} about the state of the models (values, elements). It does not depend
+     * on the notifications and correspondences of the reactions, so it can be checked after applying the changes the reactions made
+     * (see the Transaction Manager).
+     */
+    public void assertScenario9StatePostconditions() {
+        assertEquals("bots_overtravel_warning", simParameter("BOTSTravelSensor", "signal:Warning"));
+    }
+
+    /**
+     * The part of {@link #assertScenario9Postconditions} about what only the reactions produce: the notifications to the
+     * stakeholders and the correspondences.
+     */
+    public void assertScenario9ReactionPostconditions() {
         assertNotified("Electrical Engineer", "New requirement ANF-R09", "BOTSSwitch");
         assertNotified("Simulation Engineer", "BOTSTravelSensor", "signal:PedalTravel");
-        assertEquals("bots_overtravel_warning", simParameter("BOTSTravelSensor", "signal:Warning"));
         assertNotified("Simulation Engineer", "signal:Warning bots_warning -> bots_overtravel_warning");
     }
 

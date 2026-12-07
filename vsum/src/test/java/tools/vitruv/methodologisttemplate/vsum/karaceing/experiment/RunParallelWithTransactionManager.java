@@ -3,19 +3,26 @@ package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ConflictDetection.printConflicts;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.applyWithTransactionManager;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.record;
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.printTimeComparison;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RunParallel.evaluate;
 
 import java.nio.file.Path;
 
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunner.ReplayResult;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.TransactionRecording;
 
 /**
  * Records two report scenarios, prints which changes conflict (change the same existing element), and applies their
- * changes as transactions with the Transaction Manager on a fresh copy of the initial state, once with one thread and
- * once with two threads, to compare the times. See {@link TransactionManagerIntegration}.
+ * changes as transactions with the Transaction Manager on a fresh copy of the initial state, once with one thread (in both
+ * orders) and once with two threads, to compare the times, the failed changes and the postconditions of the scenarios. See
+ * {@link TransactionManagerIntegration} and {@link RunParallel}, which does the same without transaction manager.
+ *
+ * <p>No reactions run when the transaction manager applies the transactions, so only the state postconditions of the
+ * scenarios are checked (values and elements of the models), not the ones that depend on the reactions (notifications,
+ * correspondences); see {@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#STATE_POSTCONDITIONS}.
  *
  * Run with
  * ./mvnw -o -pl vsum -am test -Dtest=RunParallelWithTransactionManager -Dsurefire.failIfNoSpecifiedTests=false
@@ -25,36 +32,44 @@ public class RunParallelWithTransactionManager {
     /** R1 (vented brake disc) and R7 (wear tracking): both change FrontBrakeDisk of the brake specification. */
     @Test
     void r1AndR7(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R1", "R7");
+        run(vsumFolder, "R1", "R7", false);
     }
 
     /** R2 (two-piece caliper) and R3 (piston supplier change): both concern the front brake caliper. */
     @Test
     void r2AndR3(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R2", "R3");
-    }
-
-    /** R6 (ABS and brake over-travel switch) and R9 (over-travel sensor): both add sensors to the brake sensors. */
-    @Test
-    void r6AndR9(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R6", "R9");
+        run(vsumFolder, "R2", "R3", false);
     }
 
     /**
-     * Records both scenarios, prints their conflicts and the time of both runs, applied with the transaction manager once one after the
-     * other and once in parallel. Example: {@code run(vsumFolder, "R1", "R7")} prints the reports of R1 and R7, their
-     * conflicts and e.g. "Time R1 || R7...: sequential 900 ms, parallel 600 ms, saved 300 ms (33 %)".
+     * R6 (ABS and brake over-travel switch) and R9 (over-travel sensor): both add sensors to the brake sensors. Repeated,
+     * because the parallel application is not deterministic (see {@link RunParallel#r6AndR9}). The R6/R9 pair has
+     * conflicts, so nothing is asserted.
+     */
+    @RepeatedTest(10)
+    void r6AndR9(@TempDir Path vsumFolder) throws Exception {
+        run(vsumFolder, "R6", "R9", false);
+    }
+
+    /**
+     * Records both scenarios, prints their conflicts, applies the transactions with the transaction manager once one after the
+     * other (in both orders) and once in parallel, and reports and asserts the result like
+     * {@link RunParallel#evaluate}. Example: {@code run(vsumFolder, "R1", "R7", false)} prints the reports of R1 and R7, their
+     * conflicts and e.g. "Time R1 || R7 with transaction manager: sequential 900 ms, parallel 600 ms, saved 300 ms (33 %)".
      *
      * @param vsumFolder the folder for the VSUM copies (one per scenario and run)
      * @param nameA      the first scenario, e.g. "R1"
      * @param nameB      the second scenario, e.g. "R7"
+     * @param mayFail    whether the sequential applications may fail even without a reported conflict (a known failure): reported,
+     *                   but not asserted
      */
-    private static void run(Path vsumFolder, String nameA, String nameB) throws Exception {
+    private static void run(Path vsumFolder, String nameA, String nameB, boolean mayFail) throws Exception {
         TransactionRecording a = record(vsumFolder, nameA);
         TransactionRecording b = record(vsumFolder, nameB);
-        printConflicts(a.scenario(), b.scenario());
-        long sequential = applyWithTransactionManager(vsumFolder, false, a, b);
-        long parallel = applyWithTransactionManager(vsumFolder, true, a, b);
-        printTimeComparison(nameA + " || " + nameB + " with transaction manager", sequential, parallel);
+        boolean conflicts = printConflicts(a.scenario(), b.scenario());
+        ReplayResult sequential = applyWithTransactionManager(vsumFolder, false, a, b);
+        ReplayResult reversed = applyWithTransactionManager(vsumFolder, false, b, a);
+        ReplayResult parallel = applyWithTransactionManager(vsumFolder, true, a, b);
+        evaluate(nameA + " || " + nameB + " with transaction manager", nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
     }
 }

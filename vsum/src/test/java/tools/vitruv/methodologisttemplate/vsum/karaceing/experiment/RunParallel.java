@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Function;
 
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -56,8 +57,15 @@ public class RunParallel {
         run(vsumFolder, "R2", "R3", true);
     }
 
-    /** R6 (ABS and brake over-travel switch) and R9 (over-travel sensor): both add sensors to the brake sensors. */
-    @Test
+    /**
+     * R6 (ABS and brake over-travel switch) and R9 (over-travel sensor): both add sensors to the brake sensors.
+     *
+     * <p>Repeated, because the parallel replay is not deterministic: without isolation, the changes of both threads
+     * interleave differently in every run (e.g. a lost update of the changed pin signal of R9, or the block of the integrated unit
+     * of R6 missing in the simulation model). The failures of the parallel replay and the postconditions it violates are printed
+     * for every repetition. The R6/R9 pair has conflicts, so nothing is asserted.
+     */
+    @RepeatedTest(10)
     void r6AndR9(@TempDir Path vsumFolder) throws Exception {
         run(vsumFolder, "R6", "R9", false);
     }
@@ -81,7 +89,26 @@ public class RunParallel {
         ReplayResult sequential = replay(vsumFolder, false, a, b);
         ReplayResult reversed = replay(vsumFolder, false, b, a);
         ReplayResult parallel = replay(vsumFolder, true, a, b);
-        printTimeComparison(nameA + " || " + nameB, sequential.millis(), parallel.millis());
+        evaluate(nameA + " || " + nameB, nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
+    }
+
+    /**
+     * Prints the time and the failed changes and violated postconditions of the three replays, and asserts that, without
+     * conflicts, both sequential replays apply all changes and satisfy the postconditions of both scenarios. Used for the
+     * replays with and without transaction manager ({@link RunParallelWithTransactionManager}).
+     *
+     * @param title      what was run, e.g. "R1 || R7"
+     * @param nameA      the first scenario, e.g. "R1"
+     * @param nameB      the second scenario, e.g. "R7"
+     * @param conflicts  whether the scenarios have conflicts (see {@link ConflictDetection#printConflicts})
+     * @param mayFail    whether the sequential replays may fail even without conflicts (a known failure): reported, not asserted
+     * @param sequential the replay in the order A, B
+     * @param reversed   the replay in the order B, A
+     * @param parallel   the replay in two threads
+     */
+    static void evaluate(String title, String nameA, String nameB, boolean conflicts, boolean mayFail, ReplayResult sequential,
+            ReplayResult reversed, ReplayResult parallel) {
+        printTimeComparison(title, sequential.millis(), parallel.millis());
         
         Function<ReplayResult, String> reportFailures = result -> "reports the following failures:\n"
             + result.failures().stream().map(failure -> {

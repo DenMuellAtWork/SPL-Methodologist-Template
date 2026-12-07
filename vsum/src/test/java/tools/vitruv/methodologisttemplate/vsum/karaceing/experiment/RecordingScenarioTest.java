@@ -15,8 +15,10 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -224,17 +226,49 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     }
 
     /**
-     * Answers the dialogs of the reactions as in the given recordings (same message, same choice), all others with the
-     * defaults. Example: R1 answered "[FCPR] The new Requirement ANF-R01 ..." with "Existing feature"; a replay of R1
-     * answers it in the same way.
+     * Answers the dialogs of the reactions as in the given recordings (same question, same choice), all others with the
+     * defaults. The question is the message without the sentence about the overlapping elements (see {@link #question}), because
+     * the elements that overlap with a new element and exist when the reaction runs differ between runs. A recorded choice is only used if the dialog of the replay offers it: the choices depend on the elements that
+     * exist when the reaction runs (e.g. "Features of the overlapping element X (SIM)" needs the counterpart X). Otherwise the
+     * default answer is used and logged. Example: R1 answered "[FCPR] The new Requirement ANF-R01 ..." with "Existing
+     * feature"; a replay of R1 answers it in the same way.
      *
      * @param recordings the recordings to be replayed on this VSUM, e.g. R1 and R7
      */
     public void answerAs(List<RecordingScenarioTest> recordings) {
-        recordings.forEach(recording -> recording.dialogs.forEach(dialog -> userInteraction
-                .onMultipleChoiceSingleSelection(d -> dialog.getMessage().equals(d.getMessage()))
-                .respondWith(dialog.getChoices().get(dialog.getSelectedIndex()))));
+        Set<String> reported = ConcurrentHashMap.newKeySet();
+        recordings.forEach(recording -> recording.dialogs.forEach(dialog -> {
+            String message = dialog.getMessage();
+            String question = extractQuestion(message);
+            String choice = dialog.getChoices().get(dialog.getSelectedIndex());
+            userInteraction.onMultipleChoiceSingleSelection(d -> {
+                if (!question.equals(extractQuestion(d.getMessage()))) {
+                    return false;
+                }
+                if (StreamSupport.stream(d.getChoices().spliterator(), false).noneMatch(choice::equals)) {
+                    if (reported.add(message + "\n" + choice)) {
+                        log(name, "recorded answer \"" + choice + "\" is not offered, default answer for: "
+                                + message.substring(0, Math.min(message.length(), 100)));
+                    }
+                    return false;
+                }
+                return true;
+            }).respondWith(choice);
+        }));
         answerRemainingDialogsWithDefaults();
+    }
+
+    /**
+     * Takes the message of a dialog, and removes the sentence that lists the overlapping elements, which exist when the reaction runs.
+     * Example: "[FCPR] The new Device X in the ELEC model has no feature. It overlaps with [ELEC-X, X]. Every artefact must
+     * ..." becomes "[FCPR] The new Device X in the ELEC model has no feature. Every artefact must ...". 
+     * 
+     * <p>See rxgen.py (proposeFeatureForArtefact) for how overlap messages are generated.
+     *
+     * @param message the message of a dialog
+     */
+    static String extractQuestion(String message) {
+        return message.replaceAll(" It overlaps with \\[[^\\]]*\\]\\.", "");
     }
 
     /**
