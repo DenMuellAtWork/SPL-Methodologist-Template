@@ -17,7 +17,9 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ModelEl
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil;
 
 /**
- * Identifies the model elements of a VSUM by the UUID Vitruvius keeps for every element ({@code vsum/uuid.uuid}).
+ * Looks up the UUID Vitruvius keeps for every element of a VSUM ({@code vsum/uuid.uuid}), also of elements deleted by the
+ * running propagation (the {@link UuidResolver} no longer knows them). The UUID is the identifier of an element in the
+ * experiment; this class only finds it.
  *
  * <p>Every scenario runs on its own copy of the initial state; the copies share the UUIDs of the initial state, so an
  * element of the initial state has the same UUID in all of them and the elements changed by two scenarios can be compared
@@ -26,19 +28,19 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUti
  * <p>Only elements of the VSUM have a UUID, not the copies in a view: use it on the changes of a
  * {@link tools.vitruv.change.composite.description.PropagatedChange}, which refer to the elements of the VSUM.
  */
-final class ElementIds {
+final class UuidLookup {
 
-    /** The VSUM whose elements are identified. */
+    /** The VSUM whose UUIDs are looked up. */
     private final InternalVirtualModel vsum;
-    /** A readable name per UUID for printing (see {@link ModelElementUtil#qualifiedName}); not used to identify elements. */
+    /** A readable name per UUID, only for printing (see {@link ModelElementUtil#qualifiedName}). */
     private final Map<Uuid, String> labels = new HashMap<>();
     /** The UUIDs of all elements before the running propagation: the UUIDs of elements deleted by it. */
     private Map<EObject, Uuid> uuidsBefore = Map.of();
 
     /**
-     * @param vsum the VSUM whose elements are identified, e.g. the one of the scenario R1
+     * @param vsum the VSUM whose UUIDs are looked up, e.g. the one of the scenario R1
      */
-    ElementIds(InternalVirtualModel vsum) {
+    UuidLookup(InternalVirtualModel vsum) {
         this.vsum = vsum;
     }
 

@@ -14,7 +14,7 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RecordingSce
 
 /**
  * Conflicts between two recorded scenarios: changes of both that change the same existing element (of the initial
- * state). Elements are identified by their UUID in the VSUM (see {@link ElementIds}).
+ * state). Elements are identified by their UUID in the VSUM (see {@link UuidLookup}).
  */
 public final class ConflictDetection {
 
@@ -29,23 +29,23 @@ public final class ConflictDetection {
      * children) to existing and FrontBrakeDiscHole1-6 and FrontBrakeDiscVented to createdHere and createdByScenario.
      *
      * @param change            a change propagated in the VSUM (original or consequential changes of a PropagatedChange)
-     * @param ids               the UUIDs of the elements of the VSUM
+     * @param uuids             the UUIDs of the elements of the VSUM
      * @param createdByScenario the UUIDs of all elements created by the scenario so far; elements created here are added
      * @param existing          receives the UUIDs of the changed elements of the initial state
      * @param createdHere       receives the UUIDs of the changed elements created by the scenario
      */
-    public static void sortAffected(VitruviusChange<EObject> change, ElementIds ids, Set<Uuid> createdByScenario, Set<Uuid> existing,
+    public static void sortAffected(VitruviusChange<EObject> change, UuidLookup uuids, Set<Uuid> createdByScenario, Set<Uuid> existing,
             Set<Uuid> createdHere) {
         for (EChange<EObject> eChange : change.getEChanges()) {
             if (eChange instanceof CreateEObject<EObject> create) {
-                Uuid uuid = ids.uuid(create.getAffectedElement());
+                Uuid uuid = uuids.uuid(create.getAffectedElement());
                 if (uuid != null) {
                     createdByScenario.add(uuid);
                 }
             }
         }
         for (EObject affected : change.getAffectedEObjects()) {
-            Uuid uuid = ids.uuid(affected);
+            Uuid uuid = uuids.uuid(affected);
             if (uuid != null) {
                 (createdByScenario.contains(uuid) ? createdHere : existing).add(uuid);
             }
@@ -80,7 +80,7 @@ public final class ConflictDetection {
                 if (!changedByBoth.isEmpty()) {
                     foundConflict = true;
                     System.out.println("  " + a.name() + " change " + (indexA + 1) + " and " + b.name() + " change " + (indexB + 1)
-                            + ": " + a.ids().describe(changedByBoth));
+                            + ": " + a.uuids().describe(changedByBoth));
                 }
             }
         }
@@ -90,7 +90,7 @@ public final class ConflictDetection {
 
         // elements created by a scenario do not exist in the other one: listed for information only
         for (RecordingScenarioTest scenario : List.of(a, b)) {
-            System.out.println("  created by " + scenario.name() + " (no conflict possible): " + scenario.ids().describe(scenario.created()));
+            System.out.println("  created by " + scenario.name() + " (no conflict possible): " + scenario.uuids().describe(scenario.created()));
         }
     }
 

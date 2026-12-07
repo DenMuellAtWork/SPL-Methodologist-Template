@@ -9,7 +9,7 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.InitialStateLoader;
 
 /**
  * Readable names of model elements for printing. They do not identify elements: names and positions are not unique and
- * change; elements are identified by their UUID (see {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ElementIds}).
+ * change; elements are identified by their UUID (see {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.UuidLookup}).
  */
 public final class ModelElementUtil {
 

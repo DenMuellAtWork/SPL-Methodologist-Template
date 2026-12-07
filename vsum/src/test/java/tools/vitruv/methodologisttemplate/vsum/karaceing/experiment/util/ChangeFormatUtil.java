@@ -59,8 +59,8 @@ public final class ChangeFormatUtil {
      * affected element of the atomic change: the created, deleted or changed element; for "Added"/"Removed" the element
      * whose list changed (FrontBrakeDisc in "Added FrontBrakeDiscHole1 to FrontBrakeDisc.children").
      *
-     * @param uuidOf the UUID of an element, null if it has none (then the line has no UUID); e.g. {@code ids::uuid} of
-     *               {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ElementIds} for a change with the
+     * @param uuidOf the UUID of an element, null if it has none (then the line has no UUID); e.g. {@code uuids::uuid} of
+     *               {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.UuidLookup} for a change with the
      *               elements of the VSUM - the elements of a view have no UUID
      */
     public static List<String> shortReport(VitruviusChange<EObject> change, Function<EObject, Uuid> uuidOf) {
