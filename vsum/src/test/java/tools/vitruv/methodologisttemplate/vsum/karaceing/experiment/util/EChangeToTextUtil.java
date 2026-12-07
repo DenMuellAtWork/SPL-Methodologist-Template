@@ -1,10 +1,11 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util;
 
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ModelElementUtil.qualifiedName;
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ModelElementUtil.shortName;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EChangeUtil.affectedElement;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EObjectToTextUtil.qualifiedName;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EObjectToTextUtil.shortName;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EObjectToTextUtil.shortValue;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,37 +31,29 @@ import tools.vitruv.change.atomic.uuid.Uuid;
 import tools.vitruv.change.composite.description.VitruviusChange;
 
 /**
- * Text forms of recorded changes (with the elements of a view or VSUM, not with IDs):
+ * Turns eChanges into text for the console, the graphs, the CSV and the log (with the elements of a view or VSUM, not with
+ * IDs):
  * <ul>
- * <li>{@link #shortReport}: one short line per atomic change for the report, e.g. "Changed FrontBrakeDiscHole3 radius 0.0 to 0.008",</li>
+ * <li>{@link #shortReport}: one short line per atomic change, e.g. "Changed FrontBrakeDiscHole3 radius 0.0 to 0.008",</li>
  * <li>{@link #describe}: all set attributes of every atomic change, for the detailed log.</li>
  * </ul>
  */
-public final class ChangeFormatUtil {
+public final class EChangeToTextUtil {
 
     /** Only static methods. */
-    private ChangeFormatUtil() {
+    private EChangeToTextUtil() {
     }
 
     // ------------------------------------------------------------------ short report
 
     /**
-     * The change in short form, one line per atomic change, e.g. "Create FrontBrakeDiscHole3",
-     * "Changed FrontBrakeDiscHole3 radius 0.0 to 0.008", "Added FrontBrakeDiscHole3 to FrontBrakeDisc.children". The name
-     * of an element created in the change is already in its "Create" line; setting it is left out.
-     */
-    public static List<String> shortReport(VitruviusChange<EObject> change) {
-        return shortReport(change, element -> null);
-    }
-
-    /**
-     * As {@link #shortReport(VitruviusChange)}, every line followed by the UUID of the changed element, e.g.
-     * "Changed FrontBrakeDiscHole5 visible true to false (UUID: ord__8ifdBu_UEfGH2u3CazpKGA)". The changed element is the
-     * affected element of the atomic change: the created, deleted or changed element; for "Added"/"Removed" the element
-     * whose list changed (FrontBrakeDisc in "Added FrontBrakeDiscHole1 to FrontBrakeDisc.children").
+     * The change in short form, one line per atomic change, every line followed by the UUID of the changed element (see
+     * {@link EChangeUtil#affectedElement}), e.g. "Changed FrontBrakeDiscHole5 visible true to false (UUID:
+     * ord__8ifdBu_UEfGH2u3CazpKGA)". The name of an element created in the change is already in its "Create" line; setting
+     * it is left out.
      *
      * @param uuidOf the UUID of an element, null if it has none (then the line has no UUID); e.g. {@code uuidLookup::uuidOf} of
-     *               {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.UuidLookup} for a change with the
+     *               {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.UuidLookup} for a change with the
      *               elements of the VSUM - the elements of a view have no UUID
      */
     public static List<String> shortReport(VitruviusChange<EObject> change, Function<EObject, Uuid> uuidOf) {
@@ -119,38 +112,7 @@ public final class ChangeFormatUtil {
                 return "Unset " + target + "." + feature;
             }
         }
-        return describe(eChange, Set.of());
-    }
-
-    /**
-     * The element changed by the atomic change: the created/deleted element, the root element, or the element whose
-     * feature changed; null for other changes. Example: FrontBrakeDisc for "Added FrontBrakeDiscHole1 to FrontBrakeDisc.children".
-     */
-    public static EObject affectedElement(EChange<EObject> eChange) {
-        if (eChange instanceof CreateEObject<EObject> create) {
-            return create.getAffectedElement();
-        }
-        if (eChange instanceof DeleteEObject<EObject> delete) {
-            return delete.getAffectedElement();
-        }
-        if (eChange instanceof InsertRootEObject<EObject> insert) {
-            return insert.getNewValue();
-        }
-        if (eChange instanceof RemoveRootEObject<EObject> remove) {
-            return remove.getOldValue();
-        }
-        if (eChange instanceof FeatureEChange<?, ?> featureChange) {
-            return (EObject) featureChange.getAffectedElement();
-        }
-        return null;
-    }
-
-    /**
-     * The name of the feature changed by the atomic change, e.g. "ventilated" for "Changed FrontBrakeDisk ventilated false to
-     * true"; null for creating, deleting and root changes.
-     */
-    public static String affectedFeature(EChange<EObject> eChange) {
-        return eChange instanceof FeatureEChange<?, ?> featureChange ? featureChange.getAffectedFeature().getName() : null;
+        return describe(eChange);
     }
 
     /** " (UUID: ord__8ifdBu_UEfGH2u3CazpKGA)" for the element, "" if it or its UUID is unknown. */
@@ -175,59 +137,33 @@ public final class ChangeFormatUtil {
                 && "name".equals(replace.getAffectedFeature().getName());
     }
 
-    /**
-     * A value in short form: the name of a model or metamodel element, a list element by element, otherwise the value
-     * itself. Examples: "FrontBrakeDiscBody" (Cylinder), "radius" (EAttribute), "0.008", "null",
-     * "[FrontBrakeDiscHole1, FrontBrakeDiscHole2]" (list of Cylinders).
-     */
-    public static String shortValue(Object value) {
-        if (value instanceof ENamedElement metamodelElement) {
-            return metamodelElement.getName();
-        }
-        if (value instanceof Collection<?> list) {
-            return list.stream().map(ChangeFormatUtil::shortValue).collect(Collectors.joining(", ", "[", "]"));
-        }
-        return value instanceof EObject element ? shortName(element) : String.valueOf(value);
-    }
-
     // ------------------------------------------------------------------ detailed description
 
     /**
      * One indented line per atomic change with all its set attributes, e.g. ReplaceSingleValuedEAttribute(affectedFeature=EAttribute radius,
-     * affectedElement=new des.cad Cylinder DES/BrakeSystem/HydraulicBrakes/FrontBrakeDisc/FrontBrakeDiscHole1, newValue=0.008).
-     * Elements are written by their {@link ModelElementUtil#qualifiedName}; those in {@code created} are marked "new".
+     * affectedElement=des.cad Cylinder DES/BrakeSystem/HydraulicBrakes/FrontBrakeDisc/FrontBrakeDiscHole1, newValue=0.008).
      */
-    public static String describe(VitruviusChange<EObject> change, Set<String> created) {
-        return change.getEChanges().stream().map(eChange -> "  " + describe(eChange, created)).collect(Collectors.joining("\n"));
+    public static String describe(VitruviusChange<EObject> change) {
+        return change.getEChanges().stream().map(eChange -> "  " + describe(eChange)).collect(Collectors.joining("\n"));
     }
 
     /**
-     * One atomic change with all its set attributes (see {@link #describe(VitruviusChange, Set)}), e.g.
-     * "ReplaceSingleValuedEAttribute(affectedFeature=EAttribute ventilated, affectedElement=des.brakesystem BrakeDisk
-     * BRAKE/FrontBrakeDisk, isUnset=false, newValue=true, wasUnset=false, oldValue=false)".
-     *
-     * @param created qualified names of elements to be marked "new" (see {@link ModelElementUtil#qualifiedName})
+     * One atomic change with all its set attributes, e.g. "ReplaceSingleValuedEAttribute(affectedFeature=EAttribute
+     * ventilated, affectedElement=des.brakesystem BrakeDisk BRAKE/FrontBrakeDisk, isUnset=false, newValue=true,
+     * wasUnset=false, oldValue=false)". Elements are written by their {@link EObjectToTextUtil#qualifiedName}, metamodel
+     * elements with their kind, e.g. "EAttribute radius".
      */
-    public static String describe(EChange<EObject> eChange, Set<String> created) {
+    public static String describe(EChange<EObject> eChange) {
         return eChange.eClass().getName() + eChange.eClass().getEAllStructuralFeatures().stream()
                 .filter(eChange::eIsSet)
-                .map(feature -> feature.getName() + "=" + detailedValue(eChange.eGet(feature), created))
+                .map(feature -> feature.getName() + "=" + detailedValue(eChange.eGet(feature)))
                 .collect(Collectors.joining(", ", "(", ")"));
     }
 
-    /**
-     * A value in detailed form. Examples: "EAttribute radius" (metamodel element with its kind),
-     * "des.cad Cylinder DES/.../FrontBrakeDiscBody" (model element, see {@link ModelElementUtil#qualifiedName}),
-     * "new des.cad Cylinder DES/.../FrontBrakeDiscHole1" (model element in {@code created}), "0.008".
-     */
-    private static String detailedValue(Object value, Set<String> created) {
+    private static String detailedValue(Object value) {
         if (value instanceof ENamedElement metamodelElement) {
             return metamodelElement.eClass().getName() + " " + metamodelElement.getName();
         }
-        if (value instanceof EObject element) {
-            String name = qualifiedName(element);
-            return created.contains(name) ? "new " + name : name;
-        }
-        return String.valueOf(value);
+        return value instanceof EObject element ? qualifiedName(element) : String.valueOf(value);
     }
 }

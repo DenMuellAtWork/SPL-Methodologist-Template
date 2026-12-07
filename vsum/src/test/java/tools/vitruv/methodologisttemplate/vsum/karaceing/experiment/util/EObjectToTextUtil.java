@@ -1,20 +1,23 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.stream.Collectors;
 
+import org.eclipse.emf.ecore.ENamedElement;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
 
 import tools.vitruv.methodologisttemplate.vsum.karaceing.InitialStateLoader;
 
 /**
- * Readable names of model elements for printing. They do not identify elements: names and positions are not unique and
- * change; elements are identified by their UUID (see {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.UuidLookup}).
+ * Readable names of model elements and values for printing. They do not identify elements: names and positions are not unique and
+ * change; elements are identified by their UUID (see {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.UuidLookup}).
  */
-public final class ModelElementUtil {
+public final class EObjectToTextUtil {
 
     /** Only static methods. */
-    private ModelElementUtil() {
+    private EObjectToTextUtil() {
     }
 
     /**
@@ -27,6 +30,21 @@ public final class ModelElementUtil {
             return name;
         }
         return element.eClass().getName() + (element.eContainer() == null ? "" : " of " + shortName(element.eContainer()));
+    }
+
+    /**
+     * A value in short form: the name of a model or metamodel element, a list element by element, otherwise the value
+     * itself. Examples: "FrontBrakeDiscBody" (Cylinder), "radius" (EAttribute), "0.008", "null",
+     * "[FrontBrakeDiscHole1, FrontBrakeDiscHole2]" (list of Cylinders).
+     */
+    public static String shortValue(Object value) {
+        if (value instanceof ENamedElement metamodelElement) {
+            return metamodelElement.getName();
+        }
+        if (value instanceof Collection<?> list) {
+            return list.stream().map(EObjectToTextUtil::shortValue).collect(Collectors.joining(", ", "[", "]"));
+        }
+        return value instanceof EObject element ? shortName(element) : String.valueOf(value);
     }
 
     /**

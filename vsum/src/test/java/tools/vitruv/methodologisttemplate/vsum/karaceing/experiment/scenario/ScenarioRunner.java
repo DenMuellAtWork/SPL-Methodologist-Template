@@ -1,8 +1,7 @@
-package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario;
 
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.log;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.logState;
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.millisSince;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,13 +10,12 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RecordingScenarioTest.RecordedChange;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictValues;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.RecordingScenarioTest.RecordedChange;
 
 /**
- * Runs the scenarios of {@link ReportScenarioTest} for the experiments: records a scenario with a ChangeRecorder
- * ({@link #record}) and replays two recordings without transaction manager, one after the other or in parallel
- * ({@link #replay}).
+ * Runs the scenarios of {@link ReportScenarioTest} for the experiments: records a scenario alone ({@link #record}, see
+ * {@link RecordingScenarioTest}) and replays two recordings without transaction manager on one VSUM, one after the other
+ * or in parallel ({@link #replay}).
  */
 public final class ScenarioRunner {
 
@@ -41,22 +39,19 @@ public final class ScenarioRunner {
 
     /**
      * Runs the scenario (e.g. "R1") on its own copy of the initial state in vsumFolder/name, logging and recording its
-     * changes, and prints its report. beforeScenario is called with the loaded VSUM before the scenario starts, e.g. to
-     * add a listener; pass {@code test -> { }} if nothing is to be done. Example:
-     * {@code RecordingScenarioTest r1 = record(vsumFolder, "R1", test -> { });} then {@code r1.changes()} holds its three changes.
+     * changes (with UUIDs, and its eChange graph), and prints its report. Example: {@code RecordingScenarioTest r1 = record(vsumFolder, "R1");} then
+     * {@code r1.changes()} holds its three changes.
      *
      * @param vsumFolder     the folder for the VSUM copy, e.g. a JUnit {@code @TempDir}; the VSUM is in vsumFolder/name
      * @param name           the name of the scenario, a key of {@link #SCENARIOS}, e.g. "R1"
-     * @param beforeScenario called with the loaded test before the scenario starts
      * @throws IllegalArgumentException if there is no scenario with this name
      */
-    public static RecordingScenarioTest record(Path vsumFolder, String name, Consumer<RecordingScenarioTest> beforeScenario) throws Exception {
+    public static RecordingScenarioTest record(Path vsumFolder, String name) throws Exception {
         Consumer<ReportScenarioTest> scenario = SCENARIOS.get(name);
         if (scenario == null) {
             throw new IllegalArgumentException("Unknown scenario " + name + ", known are " + SCENARIOS.keySet());
         }
         RecordingScenarioTest test = openInitialState(vsumFolder, name);
-        beforeScenario.accept(test);
         scenario.accept(test);
         test.vsum.dispose();
         test.printReport();
@@ -80,38 +75,34 @@ public final class ScenarioRunner {
 
     /**
      * Replays both recordings without transaction manager on a fresh copy of the initial state in vsumFolder/sequential
-     * (a, then b) or vsumFolder/parallel (one thread each), logs the resulting state and returns the time in ms. The
-     * values of the conflict locations are collected in values: every eChange on them with the commit and reaction that
-     * made it, and their values at the end (the tracking of the reactions is included in the time). Example:
-     * {@code long millis = replay(vsumFolder, true, r1, r7, values);} logs e.g.
+     * (a, then b) or vsumFolder/parallel (one thread each) and logs the resulting state. The VSUM propagates one commit
+     * at a time ({@code propagateChange} is synchronized), so in parallel the commits of a and b are interleaved, not
+     * propagated at the same time. The values of the conflict locations are collected in conflict: every eChange on them
+     * with the commit and reaction that made it, and their values at the end. Example:
+     * {@code replay(vsumFolder, true, r1, r7, conflict);} logs e.g.
      * "[parallel] state: artefacts without feature [], configurations 122 constraints, 0 violated (40 ms)".
      *
      * @param vsumFolder the folder for the VSUM copy
-     * @param parallel   whether a and b are replayed in two threads at the same time
+     * @param parallel   whether a and b are replayed in two threads
      * @param a          the first recording, e.g. of R1
      * @param b          the second recording, e.g. of R7
-     * @param values     receives the history and the final values of the conflict locations of a and b in this run
+     * @param conflict   receives the history and the final values of the conflict locations of a and b in this run
      */
-    public static long replay(Path vsumFolder, boolean parallel, RecordingScenarioTest a, RecordingScenarioTest b, ConflictValues values)
+    public static void replay(Path vsumFolder, boolean parallel, RecordingScenarioTest a, RecordingScenarioTest b, Conflict conflict)
             throws Exception {
         String mode = parallel ? "parallel" : "sequential";
         RecordingScenarioTest target = openInitialState(vsumFolder, mode);
         target.answerAs(List.of(a, b));
-        values.startRun(target, true);
-
-        long start = System.nanoTime();
+        conflict.startRun(target, true);
         if (parallel) {
             runInParallel(() -> applyAllChanges(target, a), () -> applyAllChanges(target, b));
         } else {
             applyAllChanges(target, a);
             applyAllChanges(target, b);
         }
-        long millis = millisSince(start);
-
         logState(mode, target);
-        values.endRun(target);
+        conflict.endRun(target);
         target.vsum.dispose();
-        return millis;
     }
 
     /**

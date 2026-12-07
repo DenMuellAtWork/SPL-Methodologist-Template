@@ -1,14 +1,15 @@
-package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values;
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.graph;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.CausalGraph.ChangeNode;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.CausalGraph.Origin;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictLocation.Value;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.graph.EChangeGraph.ChangeNode;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.graph.EChangeGraph.Origin;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict.Value;
 
 /**
- * Prints the {@link ConflictValues} of an experiment: the history of the locations in a run and their final values. Lists
+ * Prints the {@link Conflict} of an experiment: the history of the locations in a run and their final values. Lists
  * are written as their difference to the initial value, e.g. "+ANF-R06, +ANF-R09" (added elements in their order in the
  * list, then removed ones with "-"); in the history only lists with more than {@link #MAX_LIST_SIZE} elements.
  */
@@ -23,7 +24,7 @@ public final class ValuePrinter {
 
     /**
      * Prints per conflict location every eChange of the run on it, in the order they were made, with the scenario, commit
-     * and reaction that made it and the ID of the eChange (the same as in the causal graph of the recording if the
+     * and reaction that made it and the ID of the eChange (the same as in the eChange graph of the recording if the
      * reactions did the same), and the final value. Example:
      * <pre>
      * Value history of the conflict locations in the parallel run of R6 and R9
@@ -36,17 +37,17 @@ public final class ValuePrinter {
      * </pre>
      *
      * @param values the values of the experiment
-     * @param run    the run, e.g. "parallel"; it must have a history (see {@link ConflictValues#startRun})
+     * @param run    the run, e.g. "parallel"; it must have a history (see {@link Conflict#startRun})
      */
-    public static void printHistory(ConflictValues values, String run) {
+    public static void printHistory(Conflict values, String run) {
         StringBuilder out = new StringBuilder("\nValue history of the conflict locations in the " + run + " run of " + values.pair() + "\n");
         out.append("  commits in the order they were propagated: ").append(values.commitOrder(run)).append('\n');
         if (values.locations().isEmpty()) {
             out.append("  no conflict locations\n");
         }
-        for (ConflictLocation location : values.locations()) {
+        for (Conflict.Location location : values.locations()) {
             Value initial = values.initialValue(location);
-            out.append("  ").append(ConflictValues.describe(location)).append('\n');
+            out.append("  ").append(location.withUuid()).append('\n');
             out.append("    initial value: ").append(showInitial(initial, MAX_LIST_SIZE)).append('\n');
             List<List<String>> rows = new ArrayList<>();
             for (ChangeNode node : values.history(run, location)) {
@@ -71,7 +72,7 @@ public final class ValuePrinter {
      *   DESRequirements.requirements (prj.requirements)  294 elements  +ANF-R06, +ANF-R09  +ANF-R09, +ANF-R06 *
      * </pre>
      */
-    public static void printFinalValues(ConflictValues values) {
+    public static void printFinalValues(Conflict values) {
         List<String> runs = values.runs();
         String reference = runs.isEmpty() ? "" : runs.getFirst();
         StringBuilder out = new StringBuilder("\nFinal values of the conflict locations of " + values.pair() + " (* = differs from "
@@ -80,7 +81,7 @@ public final class ValuePrinter {
         List<String> header = new ArrayList<>(List.of("location", "initial"));
         header.addAll(runs);
         rows.add(header);
-        for (ConflictLocation location : values.locations()) {
+        for (Conflict.Location location : values.locations()) {
             Value initial = values.initialValue(location);
             List<String> row = new ArrayList<>(List.of(location.toString(), showInitial(initial, 0)));
             for (String run : runs) {

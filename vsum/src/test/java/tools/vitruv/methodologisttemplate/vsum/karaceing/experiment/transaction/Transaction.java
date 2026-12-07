@@ -1,4 +1,4 @@
-package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions;
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,13 +23,15 @@ import tools.vitruv.change.atomic.feature.reference.RemoveEReference;
 import tools.vitruv.change.atomic.root.RemoveRootEObject;
 import tools.vitruv.change.atomic.uuid.Uuid;
 import tools.vitruv.change.atomic.uuid.UuidResolver;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ChangeFormatUtil;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictLocation;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EChangeToTextUtil;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EChangeUtil;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EObjectToTextUtil;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict;
 
 /**
  * One change of a scenario as transaction of the transaction manager, e.g. "R9 change 2/3", and what happened to it in a
  * run: per eChange whether it was applied, failed or undone, by which transactions it was blocked and whether it
- * committed or aborted. Filled by {@link TransactionLog}.
+ * committed or aborted. Filled by {@link TransactionRecorder}.
  */
 public final class Transaction {
 
@@ -56,7 +58,7 @@ public final class Transaction {
             String feature, Uuid removes, EObject resolvedElement) {
 
         /** Whether it changes the location. */
-        public boolean isAt(ConflictLocation location) {
+        public boolean isAt(Conflict.Location location) {
             return element != null && location.isAt(element, feature);
         }
 
@@ -67,8 +69,8 @@ public final class Transaction {
          */
         String problem() {
             if (eChange instanceof ReplaceSingleValuedEAttribute<EObject, ?> replace) {
-                String current = ChangeFormatUtil.shortValue(resolvedElement.eGet(replace.getAffectedFeature()));
-                String old = ChangeFormatUtil.shortValue(replace.getOldValue());
+                String current = EObjectToTextUtil.shortValue(resolvedElement.eGet(replace.getAffectedFeature()));
+                String old = EObjectToTextUtil.shortValue(replace.getOldValue());
                 return current.equals(old) ? null : "the current value is " + current + ", not the recorded old value " + old;
             }
             if (eChange instanceof UpdateSingleListEntryEChange<?, ?> update
@@ -124,10 +126,10 @@ public final class Transaction {
         this.problems = new String[eChanges.size()];
         this.undoneForward = new boolean[eChanges.size()];
         for (EChange<EObject> eChange : eChanges) {
-            EObject element = ChangeFormatUtil.affectedElement(eChange);
+            EObject element = EChangeUtil.affectedElement(eChange);
             indexOf.put(eChange, operations.size());
-            operations.add(new Operation(operations.size() + 1, eChange, ChangeFormatUtil.shortReport(eChange), operations.size() < roleChanges,
-                    uuid(element, resolver), ChangeFormatUtil.shortValue(element), ChangeFormatUtil.affectedFeature(eChange),
+            operations.add(new Operation(operations.size() + 1, eChange, EChangeToTextUtil.shortReport(eChange), operations.size() < roleChanges,
+                    uuid(element, resolver), EObjectToTextUtil.shortValue(element), EChangeUtil.affectedFeature(eChange),
                     uuid(removed(eChange), resolver), element));
         }
     }
@@ -137,7 +139,6 @@ public final class Transaction {
         return scenario + " change " + number + "/" + count;
     }
 
-    public String scenario() { return scenario; }
     public int round() { return round; }
     public List<Operation> operations() { return operations; }
     /** Per eChange what happened to it (null: not executed). */
@@ -175,7 +176,7 @@ public final class Transaction {
                 && operation.element().equals(operations.get(i).removes())).mapToObj(i -> label() + ": " + operations.get(i).text());
     }
 
-    // ------------------------------------------------------------------ called by TransactionLog
+    // ------------------------------------------------------------------ called by TransactionRecorder
 
     /** Vitruvius starts to apply the eChange: the first time to apply it, the second time to undo it. */
     void applying(EChange<EObject> eChange, boolean applyForward) {

@@ -1,46 +1,45 @@
-package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario;
 
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ConflictDetection.findChangedAndCreatedElements;
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ChangeFormatUtil.describe;
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ChangeFormatUtil.shortReport;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EChangeToTextUtil.describe;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.EChangeToTextUtil.shortReport;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.log;
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil.commit;
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil.folderUri;
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil.relocate;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil.close;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil.resourceSet;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
 import org.junit.jupiter.api.Disabled;
 
-import tools.vitruv.change.atomic.hid.HierarchicalId;
+import tools.vitruv.change.atomic.EChange;
+import tools.vitruv.change.atomic.resolve.AtomicEChangeResolverHelper;
+import tools.vitruv.change.atomic.root.RootEChange;
 import tools.vitruv.change.atomic.uuid.Uuid;
 import tools.vitruv.change.composite.description.PropagatedChange;
 import tools.vitruv.change.composite.description.TransactionalChange;
 import tools.vitruv.change.composite.description.VitruviusChange;
-import tools.vitruv.change.composite.description.VitruviusChangeResolverFactory;
+import tools.vitruv.change.composite.description.VitruviusChangeFactory;
 import tools.vitruv.change.composite.propagation.ChangePropagationListener;
 import tools.vitruv.change.composite.recording.ChangeRecorder;
 import tools.vitruv.change.interaction.MultipleChoiceSingleSelectionUserInteraction;
 import tools.vitruv.framework.views.CommittableView;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.CausalGraph;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.PropagationTracker;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.PropagationTracker.TrackedCommit;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.graph.EChangeGraph;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.graph.EChangeGraphRecorder;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.graph.EChangeGraphRecorder.TrackedCommit;
 
 /**
- * The scenarios of {@link ReportScenarioTest}; every modification of a view is recorded with an own ChangeRecorder,
- * printed and committed. A recording can be replayed on another VSUM. Not a test of its own (it is only used by the
- * experiments).
+ * The scenarios of {@link ReportScenarioTest}, recorded: while a commit of the scenario is propagated, a listener on the
+ * VSUM keeps its eChanges with the UUIDs of their elements ({@link RecordedChange}) and an {@link EChangeGraphRecorder}
+ * which reaction made which eChange. A recording can be replayed on another VSUM. Not a test of its own (it is only used
+ * by the experiments).
  */
 @Disabled("helper of the experiments")
 public class RecordingScenarioTest extends ReportScenarioTest {
@@ -48,20 +47,17 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     /**
      * A change of a scenario, i.e. one {@code change(...)} call of the scenario. Example (R1, change 2):
      * <ul>
-     * <li>rootTypes: [Brakesystem], the root types of the view the change was made in,</li>
-     * <li>change: the atomic changes with hierarchical IDs of the view (they contain the file URIs of the recording VSUM),
-     * used to replay the change on another VSUM,</li>
-     * <li>description: the detailed description of the atomic changes (see {@link tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ChangeFormatUtil#describe}),</li>
-     * <li>report: the short form with UUIDs, e.g. "Changed FrontBrakeDisk ventilated false to true (UUID: ord__s31-pWtKcUX1rHAbcYIl6Q)",</li>
-     * <li>existing: the UUIDs of the elements of the initial state changed in the view or by the reactions, e.g. FrontBrakeDisk
-     * and the BOM parameter value of DES-FrontBrakeDisc,</li>
-     * <li>created: the UUIDs of the elements created by this change (in the view or by the reactions).</li>
+     * <li>roleChanges: the atomic changes of the role with the UUIDs of the elements, as the VSUM received them when the
+     * view was committed; used to replay the change on another VSUM. An element of the initial state has the same UUID in
+     * every copy of it, so a replay changes the same element even if the other scenario moved it in a list before.</li>
+     * <li>reactionChanges: the atomic changes the reactions made because of it, with UUIDs; together with roleChanges the
+     * transaction of the change for the transaction manager (which applies changes without running the reactions).</li>
+     * <li>report: the short form of roleChanges with UUIDs, e.g. "Changed FrontBrakeDisk ventilated false to true (UUID:
+     * ord__s31-pWtKcUX1rHAbcYIl6Q)".</li>
      * </ul>
-     * report, existing and created are filled while the change is propagated (only elements of the VSUM have UUIDs, see
-     * {@link UuidLookup}).
+     * All are filled while the change is propagated (only elements of the VSUM have UUIDs, see {@link UuidLookup}).
      */
-    public record RecordedChange(Collection<Class<?>> rootTypes, VitruviusChange<HierarchicalId> change, String description,
-            List<String> report, Set<Uuid> existing, Set<Uuid> created) {
+    public record RecordedChange(List<EChange<Uuid>> roleChanges, List<EChange<Uuid>> reactionChanges, List<String> report) {
     }
 
     /** The name of the scenario, e.g. "R1", or of the replay, e.g. "parallel"; the label of its log lines. */
@@ -70,16 +66,12 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     private final List<RecordedChange> changes = new ArrayList<>();
     /** The dialogs of the reactions answered while recording, to answer them in the same way when replaying. */
     private final List<MultipleChoiceSingleSelectionUserInteraction> dialogs = new ArrayList<>();
-    /** The UUIDs of all elements created by the scenario so far. */
-    private final Set<Uuid> created = new HashSet<>();
     /** The UUIDs of the elements of the VSUM of this test (set when the initial state is loaded). */
     private UuidLookup uuidLookup;
     /** Whether a change of this scenario is being propagated (not while recordings are replayed on this VSUM). */
     private volatile boolean recording;
-    /** The folder of the VSUM as file URI, e.g. "file:/tmp/junit123/R1"; see {@link #applyChange}. */
-    private String folderUri;
     /** Which reactions the commits of the scenario triggered and what they changed (set when the initial state is loaded). */
-    private PropagationTracker causality;
+    private EChangeGraphRecorder graphRecorder;
     /** The recorded change the current thread replays on this VSUM, e.g. R1 commit 2 (see {@link #applyChange}). */
     private final ThreadLocal<TrackedCommit> replaying = new ThreadLocal<>();
     /** Whether the replays on this VSUM are tracked (see {@link #trackReplay}). */
@@ -105,19 +97,9 @@ public class RecordingScenarioTest extends ReportScenarioTest {
         return changes;
     }
 
-    /** The UUIDs of all elements created by the scenario (in the view or by the reactions). */
-    public Set<Uuid> created() {
-        return created;
-    }
-
-    /** The UUIDs of the elements of this VSUM and their readable names. */
-    public UuidLookup uuidLookup() {
-        return uuidLookup;
-    }
-
-    /** The causal graph of the commits of the scenario: which eChanges triggered which reactions and what they changed. */
-    public CausalGraph causalGraph() {
-        return causality.graph();
+    /** The eChange graph of the commits of the scenario: which eChanges triggered which reactions and what they changed. */
+    public EChangeGraph eChangeGraph() {
+        return graphRecorder.graph();
     }
 
     /**
@@ -125,41 +107,47 @@ public class RecordingScenarioTest extends ReportScenarioTest {
      * scenario and number from the recording (e.g. R1 commit 2) and the reactions it triggered, in the order the commits
      * were propagated - also when two recordings are replayed in parallel.
      */
-    public CausalGraph trackReplay() {
+    public EChangeGraph trackReplay() {
         replayTracked = true;
-        return PropagationTracker.attachToReplay(name, vsum, uuidLookup::uuidOf, replaying::get).graph();
+        return EChangeGraphRecorder.attachToReplay(name, vsum, uuidLookup::uuidOf, replaying::get).graph();
     }
 
     /**
      * Loads the initial state (see {@link ReportScenarioTest#loadInitialState}) and adds a listener to the VSUM that, for
      * every propagated change, records the dialogs answered and - while a change of this scenario is propagated - its
-     * report with UUIDs and the elements it changed. A {@link PropagationTracker} builds the causal graph of the commits of
-     * the scenario and prints the causal tree of every commit.
+     * eChanges with UUIDs and its report. An {@link EChangeGraphRecorder} builds the eChange graph of the commits of
+     * the scenario and prints the tree of every commit.
      *
      * @param storageFolder the folder of the VSUM, e.g. vsumFolder/R1
      */
     @Override
     public void loadInitialState(Path storageFolder) {
         super.loadInitialState(storageFolder);
-        folderUri = folderUri(vsum);
         uuidLookup = new UuidLookup(vsum);
         vsum.addChangePropagationListener(new ChangePropagationListener() {
-            /** Remembers the UUIDs of all elements, so that elements deleted by the propagation still have one. */
+            /**
+             * While recording, keeps the change of the role with UUIDs (to replay it). Remembers the UUIDs of all elements,
+             * so that elements deleted by the propagation still have one.
+             */
             @Override
             public void startedChangePropagation(VitruviusChange<Uuid> change) {
+                if (recording) {
+                    changes.getLast().roleChanges().addAll(change.copy().getEChanges());
+                }
                 if (recording || replayTracked && replaying.get() != null) {
                     uuidLookup.rememberUuids();
                 }
             }
 
             /**
-             * Collects the answered dialogs and, while recording, the report and the changed elements of the last
+             * Collects the answered dialogs and, while recording, the eChanges of the reactions and the report of the last
              * recorded change. There is one PropagatedChange per propagation round: the first holds the change of the
              * role, the later ones the changes of the reactions of the round before.
              */
             @Override
             public void finishedChangePropagation(Iterable<PropagatedChange> propagated) {
                 boolean firstRound = true;
+                Map<EObject, Uuid> newUuids = new HashMap<>();
                 for (PropagatedChange change : propagated) {
                     change.getOriginalChange().getUserInteractions().forEach(interaction -> {
                         if (interaction instanceof MultipleChoiceSingleSelectionUserInteraction dialog) {
@@ -167,32 +155,29 @@ public class RecordingScenarioTest extends ReportScenarioTest {
                         }
                     });
                     if (recording) {
-                        // the change of the role (in the first round) and the changes of the reactions, with the elements of the VSUM
                         RecordedChange last = changes.getLast();
                         if (firstRound) {
                             // the original change of the first round is the change of the role, now with the elements of the
                             // VSUM: unlike the elements of the view, they have UUIDs
                             last.report().addAll(shortReport(change.getOriginalChange(), uuidLookup::uuidOf));
                         }
-                        findChangedAndCreatedElements(change.getOriginalChange(), uuidLookup, created, last.existing(), last.created());
-                        findChangedAndCreatedElements(change.getConsequentialChanges(), uuidLookup, created, last.existing(), last.created());
+                        last.reactionChanges().addAll(withUuids(change.getConsequentialChanges(), newUuids));
                     }
                     firstRound = false;
                 }
             }
         });
         // after the listener above: it remembers the UUIDs of elements deleted by the propagation
-        causality = PropagationTracker.attach(name, vsum, uuidLookup::uuidOf, () -> recording);
+        graphRecorder = EChangeGraphRecorder.attach(name, vsum, uuidLookup::uuidOf, () -> recording);
     }
 
     /**
-     * Replaces {@code change(...)} of the scenarios: records the modification with an own ChangeRecorder, logs it, keeps it
-     * as {@link RecordedChange} and propagates it. Example: in R1,
-     * {@code change(List.of(Brakesystem.class), view -> ...setVentilated(true))} logs
+     * Replaces {@code change(...)} of the scenarios: logs the modification in detail (recorded with an own ChangeRecorder on
+     * the view, only for this log), adds a {@link RecordedChange} (filled by the listener while the change is propagated)
+     * and commits the view. Example: in R1, {@code change(List.of(Brakesystem.class), view -> ...setVentilated(true))} logs
      * <pre>
      * 10:12:03.123 [R1] change 2:
      *   ReplaceSingleValuedEAttribute(affectedFeature=EAttribute ventilated, affectedElement=des.brakesystem BrakeDisk BRAKE/FrontBrakeDisk, ...)
-     * 10:12:03.456 [R1] change 2 changed existing elements [des.brakesystem BrakeDisk BRAKE/FrontBrakeDisk [Uuid(...)], ...]
      * </pre>
      *
      * @param rootTypes    the root types of the models in the view, e.g. {@code List.of(CADDocument.class)}
@@ -209,30 +194,34 @@ public class RecordingScenarioTest extends ReportScenarioTest {
             modification.accept(view);
             change = recorder.endRecording();
         }
-        // the elements of the view have no UUID yet: "new" marks the elements the scenario created in earlier changes
-        Set<String> createdEarlier = created.stream().map(uuidLookup::label).collect(Collectors.toSet());
-        String description = describe(change, createdEarlier);
-        log(name, "change " + (changes.size() + 1) + ":\n" + description);
-        VitruviusChange<HierarchicalId> withIds = VitruviusChangeResolverFactory.forHierarchicalIds(resourceSet).assignIds(change);
-        // report, existing and created are filled by the listener while the change is propagated
-        RecordedChange recorded = new RecordedChange(rootTypes, withIds.copy(), description, new ArrayList<>(), new HashSet<>(),
-                new HashSet<>());
-        changes.add(recorded);
-        // the listener finds the changed and created elements (by UUID) while the change is propagated
+        log(name, "change " + (changes.size() + 1) + ":\n" + describe(change));
+        // roleChanges, reactionChanges and report are filled by the listener while the change is propagated
+        changes.add(new RecordedChange(new ArrayList<>(), new ArrayList<>(), new ArrayList<>()));
         recording = true;
         try {
-            commit(view, withIds);
+            view.commitChanges();
         } finally {
             recording = false;
+            close(view);
         }
-        log(name, "change " + changes.size() + " changed existing elements " + uuidLookup.describe(recorded.existing()));
+    }
+
+    /**
+     * The atomic changes with the UUIDs of their elements; an element deleted by the propagation has its UUID from before
+     * (see {@link UuidLookup}), one created and deleted within it a new UUID, the same in all rounds (kept in newUuids).
+     */
+    private List<EChange<Uuid>> withUuids(VitruviusChange<EObject> change, Map<EObject, Uuid> newUuids) {
+        return change.getEChanges().stream().map(eChange -> AtomicEChangeResolverHelper.resolveChange(eChange, element -> {
+            Uuid uuid = uuidLookup.uuidOf(element);
+            return uuid != null ? uuid : newUuids.computeIfAbsent(element, vsum.getUuidResolver()::generateUuid);
+        }, resource -> resource)).toList();
     }
 
     /**
      * Prints the changes of the scenario in short form, one line per atomic change, e.g.
      * <pre>
      * report R1
-     * Change 3 (CADDocument)
+     * Change 3
      *   Create FrontBrakeDiscHole3
      *   Changed FrontBrakeDiscHole3 radius 0.0 to 0.008 (UUID: ord__NeUvMO_ZEfG1BZArw1DYng)
      * </pre>
@@ -240,10 +229,8 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     public void printReport() {
         StringBuilder out = new StringBuilder("\nreport " + name + "\n");
         for (int i = 0; i < changes.size(); i++) {
-            RecordedChange change = changes.get(i);
-            out.append("Change ").append(i + 1).append(" (")
-                    .append(change.rootTypes().stream().map(Class::getSimpleName).collect(Collectors.joining(", "))).append(")\n");
-            change.report().forEach(line -> out.append("  ").append(line).append('\n'));
+            out.append("Change ").append(i + 1).append('\n');
+            changes.get(i).report().forEach(line -> out.append("  ").append(line).append('\n'));
         }
         System.out.println(out);
     }
@@ -263,17 +250,23 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     }
 
     /**
-     * Applies a change of the recording in a new view on the current state of this VSUM and propagates it. The hierarchical
-     * IDs of the change contain the folder of the recording VSUM (e.g. file:/tmp/junit123/R1); they are moved to the folder
-     * of this VSUM (e.g. file:/tmp/junit123/parallel) first.
+     * Propagates the change of the role of a recorded change in this VSUM, as the commit of a view does; the reactions run
+     * again. The elements are found by their UUID: an element of the initial state has the same UUID in every copy of it,
+     * an element created by the scenario gets the UUID it had when recorded (so later changes of the scenario find it).
+     * Example: R3 change 1 changes the parameter values of DES-FrontCaliperPiston also after R2 removed an item before it
+     * from the BOM (a position in the list, as a hierarchical ID gives it, would point to the next item).
      *
      * @param recording the test that recorded the change, e.g. the one of R1
      * @param change    one of its recorded changes, e.g. {@code recording.changes().get(1)}
      */
     public void applyChange(RecordingScenarioTest recording, RecordedChange change) {
+        // root changes refer to the model files of the recording VSUM; the report scenarios make none
+        if (change.roleChanges().stream().anyMatch(RootEChange.class::isInstance)) {
+            throw new IllegalStateException("replaying root changes (new or removed models) is not supported");
+        }
         replaying.set(new TrackedCommit(recording.name(), recording.changes().indexOf(change) + 1));
         try {
-            commit(view(change.rootTypes()).withChangeRecordingTrait(), relocate(change.change(), recording.folderUri, folderUri));
+            vsum.propagateChange(VitruviusChangeFactory.getInstance().createTransactionalChange(change.roleChanges()).copy());
         } finally {
             replaying.remove();
         }

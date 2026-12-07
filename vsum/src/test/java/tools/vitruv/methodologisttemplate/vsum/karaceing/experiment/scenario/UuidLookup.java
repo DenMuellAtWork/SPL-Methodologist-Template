@@ -1,20 +1,14 @@
-package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario;
 
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ModelElementUtil.qualifiedName;
-
-import java.util.Collection;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.resource.Resource;
 
 import tools.vitruv.change.atomic.uuid.Uuid;
 import tools.vitruv.change.atomic.uuid.UuidResolver;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ModelElementUtil;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil;
 
 /**
  * Looks up the UUID Vitruvius keeps for every element of a VSUM ({@code vsum/uuid.uuid}), also of elements deleted by the
@@ -28,19 +22,17 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUti
  * <p>Only elements of the VSUM have a UUID, not the copies in a view: use it on the changes of a
  * {@link tools.vitruv.change.composite.description.PropagatedChange}, which refer to the elements of the VSUM.
  */
-final class UuidLookup {
+public final class UuidLookup {
 
     /** The VSUM whose UUIDs are looked up. */
     private final InternalVirtualModel vsum;
-    /** A readable name per UUID, only for printing (see {@link ModelElementUtil#qualifiedName}). */
-    private final Map<Uuid, String> labels = new HashMap<>();
     /** The UUIDs of all elements before the running propagation: the UUIDs of elements deleted by it. */
     private Map<EObject, Uuid> uuidsBefore = Map.of();
 
     /**
      * @param vsum the VSUM whose UUIDs are looked up, e.g. the one of the scenario R1
      */
-    UuidLookup(InternalVirtualModel vsum) {
+    public UuidLookup(InternalVirtualModel vsum) {
         this.vsum = vsum;
     }
 
@@ -48,8 +40,22 @@ final class UuidLookup {
      * Remembers the UUIDs of all elements; call it when a propagation starts. Example: a reaction deletes the BOM item of
      * the old caliper housing (R2); afterwards the resolver no longer knows it, {@link #uuidOf} still finds its UUID here.
      */
-    void rememberUuids() {
-        uuidsBefore = VsumUtil.uuidsOfAllElements(vsum);
+    public void rememberUuids() {
+        uuidsBefore = uuidsOfAllElements();
+    }
+
+    /** The UUIDs of all elements of the models of the VSUM; elements unknown to the UUID resolver are left out. */
+    private Map<EObject, Uuid> uuidsOfAllElements() {
+        UuidResolver resolver = vsum.getUuidResolver();
+        Map<EObject, Uuid> uuids = new HashMap<>();
+        for (Resource resource : vsum.getViewSourceModels()) {
+            resource.getAllContents().forEachRemaining(element -> {
+                if (resolver.hasUuid(element)) {
+                    uuids.put(element, resolver.getUuid(element));
+                }
+            });
+        }
+        return uuids;
     }
 
     /**
@@ -59,29 +65,8 @@ final class UuidLookup {
      *
      * @param element an element of the VSUM (not of a view)
      */
-    Uuid uuidOf(EObject element) {
+    public Uuid uuidOf(EObject element) {
         UuidResolver resolver = vsum.getUuidResolver();
-        Uuid uuid = resolver.hasUuid(element) ? resolver.getUuid(element) : uuidsBefore.get(element);
-        if (uuid != null) {
-            labels.putIfAbsent(uuid, qualifiedName(element));
-        }
-        return uuid;
-    }
-
-    /**
-     * The readable name of the element with this UUID, e.g. "des.brakesystem BrakeDisk BRAKE/FrontBrakeDisk"; "?" if
-     * {@link #uuidOf} was never called for the element.
-     */
-    String label(Uuid uuid) {
-        return labels.getOrDefault(uuid, "?");
-    }
-
-    /**
-     * "label [uuid]" per element, sorted by label, e.g.
-     * "[des.brakesystem BrakeDisk BRAKE/FrontBrakeDisk [Uuid(ord__s31-pWtKcUX1rHAbcYIl6Q)]]".
-     */
-    String describe(Collection<Uuid> uuids) {
-        List<String> described = uuids.stream().map(uuid -> label(uuid) + " [" + uuid + "]").sorted().collect(Collectors.toList());
-        return described.toString();
+        return resolver.hasUuid(element) ? resolver.getUuid(element) : uuidsBefore.get(element);
     }
 }

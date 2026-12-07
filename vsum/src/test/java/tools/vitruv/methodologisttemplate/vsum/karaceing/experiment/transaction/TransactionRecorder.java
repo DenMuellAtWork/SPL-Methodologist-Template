@@ -1,4 +1,4 @@
-package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions;
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction;
 
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.log;
 
@@ -18,12 +18,12 @@ import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.change.atomic.command.ApplyEChangeObserver;
 import tools.vitruv.change.atomic.command.internal.ApplyEChangeSwitch;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.Transaction.Outcome;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.Transaction.Step;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictLocation;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictLocation.Value;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction.Transaction.Outcome;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction.Transaction.Step;
 import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict.Value;
 
 /**
  * Observes a run of the transaction manager: per {@link Transaction} which of its eChanges were applied, which one failed
@@ -38,10 +38,10 @@ import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
  * <p>Usage: {@link #start}, per round {@code scheduler.addListener(log)}, {@link #admit} before every
  * {@code admitTransaction} and {@link #endRound} after {@code waitForApplicationOfRunningTransactions}, then {@link #stop}.
  */
-public final class TransactionLog implements SchedulingEventObserver<EObject>, ApplyEChangeObserver {
+public final class TransactionRecorder implements SchedulingEventObserver<EObject>, ApplyEChangeObserver {
 
     /** The values of the conflict locations at one point of the run, e.g. "after round 2". */
-    public record Snapshot(String label, Map<ConflictLocation, Value> values) {
+    public record Snapshot(String label, Map<Conflict.Location, Value> values) {
     }
 
     /** The blocker if the scheduler names none, e.g. because the lock was released in the meantime. */
@@ -49,7 +49,7 @@ public final class TransactionLog implements SchedulingEventObserver<EObject>, A
 
     private final String run;
     private final InternalVirtualModel vsum;
-    private final List<ConflictLocation> locations;
+    private final List<Conflict.Location> locations;
     private final List<Transaction> transactions = new ArrayList<>();
     private final List<Snapshot> snapshots = new ArrayList<>();
     private final Map<TransactionState<EObject>, Transaction> byState = new IdentityHashMap<>();
@@ -63,7 +63,7 @@ public final class TransactionLog implements SchedulingEventObserver<EObject>, A
      * @param vsum      the VSUM the transactions are applied to
      * @param locations the conflict locations whose values are taken after every round
      */
-    public TransactionLog(String run, InternalVirtualModel vsum, List<ConflictLocation> locations) {
+    public TransactionRecorder(String run, InternalVirtualModel vsum, List<Conflict.Location> locations) {
         this.run = run;
         this.vsum = vsum;
         this.locations = locations;
@@ -110,7 +110,7 @@ public final class TransactionLog implements SchedulingEventObserver<EObject>, A
     }
 
     /** The conflict locations. */
-    public List<ConflictLocation> locations() {
+    public List<Conflict.Location> locations() {
         return locations;
     }
 
@@ -206,8 +206,8 @@ public final class TransactionLog implements SchedulingEventObserver<EObject>, A
         return problem != null ? problem : "Vitruvius could not apply it";
     }
 
-    private Map<ConflictLocation, Value> valuesNow() {
-        Map<ConflictLocation, Value> values = new LinkedHashMap<>();
+    private Map<Conflict.Location, Value> valuesNow() {
+        Map<Conflict.Location, Value> values = new LinkedHashMap<>();
         locations.forEach(location -> values.put(location, location.valueIn(vsum)));
         return values;
     }

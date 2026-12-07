@@ -1,29 +1,28 @@
-package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions;
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.graph;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.CausalityReport;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.GraphvizExporter;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.Transaction.Operation;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.Transaction.Outcome;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.Transaction.Step;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.TransactionLog.Snapshot;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictLocation;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictLocation.Value;
-import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ValuePrinter;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction.Transaction;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction.Transaction.Operation;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction.Transaction.Outcome;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction.Transaction.Step;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction.TransactionRecorder;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transaction.TransactionRecorder.Snapshot;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.scenario.Conflict.Value;
 
 /**
  * Writes a run of the transaction manager as Graphviz graph, from top to bottom: the initial values of the conflict
  * locations, then per round its transactions and the values after the round, the last ones are the final values.
  * A transaction is green if it committed and red if it aborted; it lists its eChanges on conflict locations (yellow), the
- * eChange that failed with the reason and the eChanges undone by the rollback, the others are summarized. A dashed orange
- * arrow means "blocked by". Values that changed in a round are yellow. File e.g. target/causality/R6_R9_tm-sequential.dot.
+ * eChange that failed with the reason and what the rollback did with the eChanges applied before, the others are
+ * summarized. A dashed orange
+ * arrow means "blocked by". Values that changed in a round are yellow. File e.g. target/graphs/R6_R9_tm-sequential.dot.
  */
 public final class TransactionGraphExporter {
 
@@ -45,26 +44,25 @@ public final class TransactionGraphExporter {
      *
      * @param name e.g. "R6_R9"
      */
-    public static void write(String name, TransactionLog log) throws IOException {
-        Path file = CausalityReport.OUTPUT_FOLDER.resolve(name + "_" + log.run() + ".dot");
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        Files.writeString(file, new TransactionGraphExporter().toDot(name.replace('_', ' '), log));
-        System.out.println("Transactions of " + log.run() + " as graph: " + file.toAbsolutePath());
-        CausalityReport.render(file, "svg");
-        CausalityReport.render(file, "pdf");
+    public static void write(String name, TransactionRecorder recorder) throws IOException {
+        Path file = EChangeGraphExporter.OUTPUT_FOLDER.resolve(name + "_" + recorder.run() + ".dot");
+        EChangeGraphExporter.writeFile(file, new TransactionGraphExporter().toDot(name.replace('_', ' '), recorder));
+        System.out.println("Transactions of " + recorder.run() + " as graph: " + file.toAbsolutePath());
+        EChangeGraphExporter.render(file, "svg");
+        EChangeGraphExporter.render(file, "pdf");
     }
 
-    private String toDot(String pair, TransactionLog log) {
+    private String toDot(String pair, TransactionRecorder recorder) {
         dot.append("digraph transactions {\n")
                 .append("  graph [rankdir=TB, nodesep=0.4, ranksep=0.35, fontname=\"Helvetica\", fontsize=14, labelloc=t, label=")
-                .append(quote("Transaction manager, " + log.run() + ": " + pair)).append("];\n")
+                .append(quote("Transaction manager, " + recorder.run() + ": " + pair)).append("];\n")
                 .append("  node [shape=plaintext, fontname=\"Helvetica\", fontsize=9];\n")
                 .append("  edge [color=\"#777777\", arrowsize=0.6];\n");
-        List<Snapshot> snapshots = log.snapshots();
-        Map<ConflictLocation, Value> initial = snapshots.getFirst().values();
-        appendState("s0", "initial values", log.locations(), initial, initial, null);
+        List<Snapshot> snapshots = recorder.snapshots();
+        Map<Conflict.Location, Value> initial = snapshots.getFirst().values();
+        appendState("s0", "initial values", recorder.locations(), initial, initial, null);
         Map<Integer, List<Transaction>> rounds = new TreeMap<>();
-        log.transactions().forEach(transaction -> rounds.computeIfAbsent(transaction.round(), r -> new ArrayList<>()).add(transaction));
+        recorder.transactions().forEach(transaction -> rounds.computeIfAbsent(transaction.round(), r -> new ArrayList<>()).add(transaction));
         String previous = "s0";
         int index = 0;
         for (Map.Entry<Integer, List<Transaction>> round : rounds.entrySet()) {
@@ -74,17 +72,17 @@ public final class TransactionGraphExporter {
             dot.append("  subgraph cluster_round").append(round.getKey()).append(" {\n    label=")
                     .append(quote("round " + round.getKey())).append("; style=rounded; color=\"#bbbbbb\"; fontsize=11;\n");
             for (Transaction transaction : round.getValue()) {
-                appendTransaction(transaction, log.locations());
+                appendTransaction(transaction, recorder.locations());
             }
             dot.append("  }\n");
             if (index < snapshots.size()) {
-                appendState(state, last ? "final values (" + log.run() + ")" : snapshots.get(index).label(), log.locations(),
+                appendState(state, last ? "final values (" + recorder.run() + ")" : snapshots.get(index).label(), recorder.locations(),
                         snapshots.get(index).values(), initial, snapshots.get(index - 1).values());
             }
             for (Transaction transaction : round.getValue()) {
                 dot.append("  ").append(previous).append(" -> ").append(quote(transaction.label())).append(";\n");
                 dot.append("  ").append(quote(transaction.label())).append(" -> ").append(state).append(";\n");
-                for (String blocker : transaction.blockedBy().stream().distinct().filter(by -> !by.equals(TransactionLog.UNKNOWN_BLOCKER)).toList()) {
+                for (String blocker : transaction.blockedBy().stream().distinct().filter(by -> !by.equals(TransactionRecorder.UNKNOWN_BLOCKER)).toList()) {
                     dot.append("  ").append(quote(transaction.label())).append(" -> ").append(quote(blocker))
                             .append(" [style=dashed, color=\"").append(BLOCKED).append("\", fontcolor=\"").append(BLOCKED)
                             .append("\", fontsize=8, label=\"blocked by\", constraint=false];\n");
@@ -97,11 +95,11 @@ public final class TransactionGraphExporter {
     }
 
     /** The values of the locations as table; changed (against before) yellow, lists as their difference to the initial value. */
-    private void appendState(String id, String title, List<ConflictLocation> locations, Map<ConflictLocation, Value> values,
-            Map<ConflictLocation, Value> initial, Map<ConflictLocation, Value> before) {
+    private void appendState(String id, String title, List<Conflict.Location> locations, Map<Conflict.Location, Value> values,
+            Map<Conflict.Location, Value> initial, Map<Conflict.Location, Value> before) {
         StringBuilder rows = new StringBuilder("<tr><td colspan=\"2\" bgcolor=\"#333333\"><font color=\"white\"><b>")
                 .append(html(title)).append("</b></font></td></tr>");
-        for (ConflictLocation location : locations) {
+        for (Conflict.Location location : locations) {
             Value value = values.get(location);
             boolean changed = before != null && !value.equals(before.get(location));
             String text = before == null ? ValuePrinter.shortText(value) : ValuePrinter.shortText(value, initial.get(location));
@@ -115,7 +113,7 @@ public final class TransactionGraphExporter {
     }
 
     /** The transaction as table: outcome, blocks, failure and its important eChanges with what happened to them. */
-    private void appendTransaction(Transaction transaction, List<ConflictLocation> locations) {
+    private void appendTransaction(Transaction transaction, List<Conflict.Location> locations) {
         String color = switch (transaction.outcome()) {
             case COMMITTED -> COMMITTED;
             case ABORTED -> ABORTED;
@@ -123,7 +121,7 @@ public final class TransactionGraphExporter {
         };
         String outcome = switch (transaction.outcome()) {
             case COMMITTED -> "COMMITTED";
-            case ABORTED -> "ABORTED (rolled back)";
+            case ABORTED -> "ABORTED";
             case NOT_ADMITTED -> "NOT ADMITTED (could not be resolved)";
             case NOT_FINISHED -> "NEITHER COMMITTED NOR ABORTED (exception in the transaction manager)";
         };
@@ -182,7 +180,7 @@ public final class TransactionGraphExporter {
     private void appendLegend() {
         String rows = "<tr><td colspan=\"2\"><b>Legend</b></td></tr>"
                 + "<tr><td bgcolor=\"" + COMMITTED + "\" width=\"16\"></td><td align=\"left\" balign=\"left\">transaction committed</td></tr>"
-                + "<tr><td bgcolor=\"" + ABORTED + "\"></td><td align=\"left\" balign=\"left\">transaction aborted and rolled back</td></tr>"
+                + "<tr><td bgcolor=\"" + ABORTED + "\"></td><td align=\"left\" balign=\"left\">transaction aborted</td></tr>"
                 + "<tr><td bgcolor=\"" + CHANGED + "\"></td><td align=\"left\" balign=\"left\">eChange on a conflict location / value changed in the round</td></tr>"
                 + "<tr><td><font color=\"" + BLOCKED + "\">- - &gt;</font></td><td align=\"left\" balign=\"left\">blocked by (lock held by the other transaction)</td></tr>";
         appendTable("legend", new StringBuilder(rows));
@@ -199,8 +197,8 @@ public final class TransactionGraphExporter {
 
     /** The text with &amp;, &lt;, &gt; escaped; wrapped into lines if wrap. */
     private static String html(String text, boolean wrap) {
-        String escaped = (wrap ? GraphvizExporter.wrap(text) : text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-        return escaped.replace("\n", "<br align=\"left\" balign=\"left\"/>");
+        String escaped = (wrap ? EChangeGraphExporter.wrap(text) : text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        return escaped.replace("\n", "<br align=\"left\"/>");
     }
 
     private static String quote(String text) {

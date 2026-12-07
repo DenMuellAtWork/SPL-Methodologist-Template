@@ -1,4 +1,4 @@
-package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality;
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.graph;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -16,22 +16,15 @@ import tools.vitruv.change.atomic.EChange;
 import tools.vitruv.dsls.reactions.runtime.reactions.AbstractReactionsChangePropagationSpecification;
 
 /**
- * Tells which reaction runs on which eChange, from the TRACE log messages of the Reactions runtime and of the generated
- * reactions (they have no other hook):
- * <ul>
- * <li>{@code AbstractReactionsChangePropagationSpecification}: "Calling reaction: %s with change: %s" before every reaction is
- * called with an eChange (its parameters are the reaction and the eChange),</li>
- * <li>every generated reaction: "Passed complete precondition check of Reaction mir.reactions.bom2cad.XReaction" when its
- * trigger and precondition match, right before its routines run.</li>
- * </ul>
- * While {@link #listen} is active, both loggers are set to TRACE and the messages are passed to the listener of the
- * thread instead of being printed; afterwards the log configuration is as before (so the replays are not slowed down).
+ * Tells which reaction runs on which eChange, from TRACE log messages (the Reactions runtime has no other hook):
+ * "Calling reaction: %s with change: %s" of {@code AbstractReactionsChangePropagationSpecification} before a reaction is
+ * called, and "Passed complete precondition check of Reaction mir.reactions.X" of the generated reaction when it fires.
+ * While a thread listens, both loggers are set to TRACE and their messages go to its listener instead of the console.
  */
 final class ReactionLog {
 
-    /** Receives the reactions of one thread. */
     interface Listener {
-        /** A reaction is called with the eChange; it may not match it (then {@link #reactionFired} does not follow). */
+        /** A reaction is called with the eChange; it may not match it. */
         void reactionCalled(EChange<EObject> eChange);
 
         /** The reaction called last matched, e.g. "mir.reactions.bom2cad.ParameterValueChangedReaction"; its routines run now. */
@@ -41,7 +34,6 @@ final class ReactionLog {
     private static final String SPECIFICATION_LOGGER = AbstractReactionsChangePropagationSpecification.class.getName();
     private static final String REACTIONS_LOGGER = "mir.reactions";
     private static final String FIRED = "Passed complete precondition check of Reaction ";
-
     private static final ThreadLocal<Listener> LISTENER = new ThreadLocal<>();
     private static final Appender APPENDER = new AbstractAppender("reaction-tracking", null, null, true, Property.EMPTY_ARRAY) {
         @Override
@@ -54,17 +46,14 @@ final class ReactionLog {
         APPENDER.start();
     }
 
-    /** Only static methods. */
     private ReactionLog() {
     }
 
-    /** Passes the reactions running in this thread to the listener, until {@link #stopListening}. */
     static void listen(Listener listener) {
         LISTENER.set(listener);
         configure(true);
     }
 
-    /** Stops passing the reactions of this thread; does nothing if {@link #listen} was not called. */
     static void stopListening() {
         if (LISTENER.get() != null) {
             LISTENER.remove();
@@ -90,7 +79,6 @@ final class ReactionLog {
         context.updateLoggers();
     }
 
-    /** Passes a log message of the reactions to the listener of the thread, if there is one. */
     @SuppressWarnings("unchecked")
     private static void dispatch(LogEvent event) {
         Listener listener = LISTENER.get();
