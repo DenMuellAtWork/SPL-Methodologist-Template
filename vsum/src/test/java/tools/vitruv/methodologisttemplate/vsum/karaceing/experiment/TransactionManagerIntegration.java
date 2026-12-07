@@ -1,6 +1,5 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
 
-import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.log;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.logState;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.millisSince;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUtil.resourceWithSameFileName;
@@ -11,9 +10,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
@@ -28,9 +24,11 @@ import tools.vitruv.change.composite.description.VitruviusChange;
 import tools.vitruv.change.composite.description.VitruviusChangeFactory;
 import tools.vitruv.change.composite.propagation.ChangePropagationListener;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
-import tools.vitruv.transactions.management.TransactionState;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.Transaction;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.TransactionGraphExporter;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.transactions.TransactionLog;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictValues;
 import tools.vitruv.transactions.management.locking.C2PLScheduler;
-import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
 
 /**
  * Applies recorded scenarios with the Transaction Manager (https://github.com/vitruv-tools/Transaction-Manager, branch
@@ -52,9 +50,10 @@ public final class TransactionManagerIntegration {
     /**
      * A recorded scenario and its transactions: per change the atomic changes of the role and of the reactions, with UUIDs.
      * Example: R1 has three transactions; the second holds "FrontBrakeDisk ventilated false to true" (role) and "BOM
-     * specification solid to vented" (reaction).
+     * specification solid to vented" (reaction). roleChanges tells per transaction how many of its first atomic changes
+     * the role made (the others the reactions).
      */
-    public record TransactionRecording(RecordingScenarioTest scenario, List<List<EChange<Uuid>>> transactions) {
+    public record TransactionRecording(RecordingScenarioTest scenario, List<List<EChange<Uuid>>> transactions, List<Integer> roleChanges) {
         /** The name of the scenario, e.g. "R1". */
         public String name() {
             return scenario.name();
@@ -72,9 +71,10 @@ public final class TransactionManagerIntegration {
      */
     public static TransactionRecording record(Path vsumFolder, String name) throws Exception {
         List<List<EChange<Uuid>>> transactions = new ArrayList<>();
+        List<Integer> roleChanges = new ArrayList<>();
         RecordingScenarioTest scenario = ScenarioRunner.record(vsumFolder, name,
-                test -> test.vsum.addChangePropagationListener(new TransactionRecorder(test.vsum, transactions)));
-        return new TransactionRecording(scenario, transactions);
+                test -> test.vsum.addChangePropagationListener(new TransactionRecorder(test.vsum, transactions, roleChanges)));
+        return new TransactionRecording(scenario, transactions, roleChanges);
     }
 
     /** Collects per propagation the change of the role (already with UUIDs) and the changes of the reactions (converted to UUIDs). */
@@ -83,6 +83,8 @@ public final class TransactionManagerIntegration {
         private final InternalVirtualModel vsum;
         /** The transactions recorded so far, one per propagation. */
         private final List<List<EChange<Uuid>>> transactions;
+        /** Per transaction how many of its first atomic changes the role made. */
+        private final List<Integer> roleChanges;
         /** The transaction of the running propagation. */
         private List<EChange<Uuid>> transaction;
         /** The UUIDs of all elements when the running propagation started. */
@@ -91,16 +93,19 @@ public final class TransactionManagerIntegration {
         /**
          * @param vsum         the VSUM the scenario runs on
          * @param transactions the list to add a transaction to after every propagation
+         * @param roleChanges  the list to add the number of atomic changes of the role to after every propagation
          */
-        TransactionRecorder(InternalVirtualModel vsum, List<List<EChange<Uuid>>> transactions) {
+        TransactionRecorder(InternalVirtualModel vsum, List<List<EChange<Uuid>>> transactions, List<Integer> roleChanges) {
             this.vsum = vsum;
             this.transactions = transactions;
+            this.roleChanges = roleChanges;
         }
 
         /** Starts the transaction with the change of the role (already with UUIDs) and remembers the UUIDs of all elements. */
         @Override
         public void startedChangePropagation(VitruviusChange<Uuid> change) {
             transaction = new ArrayList<>(change.copy().getEChanges());
+            roleChanges.add(transaction.size());
             uuidsBefore = uuidsOfAllElements(vsum);
         }
 
@@ -129,8 +134,10 @@ public final class TransactionManagerIntegration {
      * Applies the transactions of both recordings with the {@link C2PLScheduler} on a fresh copy of the initial state in
      * vsumFolder/tm-sequential (one thread: a, then b) or vsumFolder/tm-parallel (two threads). The transactions are
      * admitted in rounds - round i holds the i-th transaction of each scenario - so that the transactions of one scenario
-     * stay in their order. Logs admissions, blocks, commits and aborts, prints the resulting state and returns the time in ms.
-     * Example log lines:
+     * stay in their order. Logs admissions, blocks, commits and aborts (see {@link TransactionLog}), prints the resulting
+     * state, collects the final values of the conflict locations in values, writes the run as graph, e.g.
+     * target/causality/R6_R9_tm-sequential.svg (see {@link TransactionGraphExporter}), and returns the time in ms. Example
+     * log lines:
      * <pre>
      * 10:12:03.123 [tm-parallel] R1 change 2/3 admitted (4 atomic changes)
      * 10:12:03.130 [tm-parallel] R7 change 1/2 BLOCKED by [R1 change 2/3]
@@ -141,11 +148,13 @@ public final class TransactionManagerIntegration {
      * @param parallel   whether the transactions of a and b run in two threads
      * @param a          the first recording, e.g. of R1
      * @param b          the second recording, e.g. of R7
+     * @param values     receives the final values of the conflict locations of a and b in this run
      */
-    public static long applyWithTransactionManager(Path vsumFolder, boolean parallel, TransactionRecording a, TransactionRecording b)
-            throws Exception {
+    public static long applyWithTransactionManager(Path vsumFolder, boolean parallel, TransactionRecording a, TransactionRecording b,
+            ConflictValues values) throws Exception {
         String mode = parallel ? "tm-parallel" : "tm-sequential";
         RecordingScenarioTest target = ScenarioRunner.openInitialState(vsumFolder, mode);
+        values.startRun(target, false);
         Map<TransactionRecording, Map<Uuid, EObject>> createdElements = Map.of(a, new HashMap<>(), b, new HashMap<>());
 
         List<List<TransactionRecording>> rounds = new ArrayList<>();
@@ -164,57 +173,42 @@ public final class TransactionManagerIntegration {
         }
 
         Map<TransactionRecording, Integer> next = new HashMap<>(Map.of(a, 0, b, 0));
+        TransactionLog transactionLog = new TransactionLog(mode, target.vsum, values.locations());
+        transactionLog.start();
         long start = System.nanoTime();
+        int roundNumber = 0;
         for (List<TransactionRecording> round : rounds) {
+            List<TransactionRecording> admitted = round.stream().filter(recording -> next.get(recording) < recording.transactions().size()).toList();
+            if (admitted.isEmpty()) {
+                continue;
+            }
+            roundNumber++;
             C2PLScheduler scheduler = new C2PLScheduler(target.vsum, parallel ? 2 : 1);
-            Map<TransactionState<EObject>, String> labels = new ConcurrentHashMap<>();
-            AtomicReference<String> admitting = new AtomicReference<>();
-            scheduler.addListener(new SchedulingEventObserver<>() {
-                /** Names the admitted transaction, e.g. "R1 change 2/3", for the following log lines. */
-                @Override
-                public void observeAdmission(TransactionState<EObject> transaction) {
-                    labels.put(transaction, admitting.get());
-                }
-
-                /** Logs e.g. "R7 change 1/2 BLOCKED by [R1 change 2/3]". */
-                @Override
-                public void observeBlockOf(TransactionState<EObject> blocked, java.util.Collection<TransactionState<EObject>> blocking) {
-                    log(mode, labels.get(blocked) + " BLOCKED by " + blocking.stream().map(labels::get).collect(Collectors.toList()));
-                }
-
-                /** Logs e.g. "R1 change 2/3 committed". */
-                @Override
-                public void observeCommit(TransactionState<EObject> transaction) {
-                    log(mode, labels.get(transaction) + " committed");
-                }
-
-                /** Logs e.g. "R7 change 1/2 ABORTED (rolled back)". */
-                @Override
-                public void observeAbort(TransactionState<EObject> transaction) {
-                    log(mode, labels.get(transaction) + " ABORTED (rolled back)");
-                }
-            });
-            for (TransactionRecording recording : round) {
+            scheduler.addListener(transactionLog);
+            for (TransactionRecording recording : admitted) {
                 int index = next.get(recording);
-                if (index >= recording.transactions().size()) {
-                    continue;
-                }
                 next.put(recording, index + 1);
-                String label = recording.name() + " change " + (index + 1) + "/" + recording.transactions().size();
+                List<EChange<Uuid>> withUuids = recording.transactions().get(index);
+                int roleChanges = recording.roleChanges().get(index);
                 try {
-                    VitruviusChange<EObject> transaction = resolve(recording.transactions().get(index), createdElements.get(recording), target.vsum);
-                    admitting.set(label);
-                    log(mode, label + " admitted (" + transaction.getEChanges().size() + " atomic changes)");
+                    VitruviusChange<EObject> transaction = resolve(withUuids, createdElements.get(recording), target.vsum);
+                    transactionLog.admit(new Transaction(recording.name(), index + 1, recording.transactions().size(), roundNumber,
+                            transaction.getEChanges(), roleChanges, target.vsum.getUuidResolver()));
                     scheduler.admitTransaction(transaction);
                 } catch (RuntimeException e) {
-                    log(mode, label + " FAILED to resolve: " + e);
+                    transactionLog.notAdmitted(new Transaction(recording.name(), index + 1, recording.transactions().size(), roundNumber,
+                            List.of(), 0, target.vsum.getUuidResolver()), e);
                 }
             }
             scheduler.waitForApplicationOfRunningTransactions();
+            transactionLog.endRound(roundNumber);
         }
         long millis = millisSince(start);
+        transactionLog.stop();
 
         logState(mode, target);
+        values.endRun(target);
+        TransactionGraphExporter.write(a.name() + "_" + b.name(), transactionLog);
         target.vsum.dispose();
         return millis;
     }

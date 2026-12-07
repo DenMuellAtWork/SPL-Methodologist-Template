@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.ResourceSet;
@@ -29,7 +30,8 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUti
  * links the recorded executions with the eChanges of the role and the eChanges the VSUM recorded.
  *
  * <p>Usage: {@code PropagationTracker.attach("R1", vsum, ids::uuid, () -> recording)} before the scenario runs, then
- * {@link #graph()}.
+ * {@link #graph()}. For a replay of two recordings on one VSUM, {@link #attachToReplay} tracks the commits of both
+ * scenarios in one graph, in the order they were propagated.
  */
 public final class PropagationTracker implements ChangePropagationListener, ReactionLog.Listener {
 
@@ -37,10 +39,17 @@ public final class PropagationTracker implements ChangePropagationListener, Reac
     record RecordedExecution(EChange<EObject> trigger, String reaction, List<EChange<EObject>> effects) {
     }
 
+    /** The scenario and number of a commit, e.g. R1 commit 2. */
+    public record TrackedCommit(String scenario, int number) {
+    }
+
     private final InternalVirtualModel vsum;
     private final Function<EObject, Uuid> uuidOf;
-    private final BooleanSupplier active;
     private final CausalGraph graph;
+    /** The commit a propagation that starts now belongs to; null if it is not to be tracked. */
+    private Supplier<TrackedCommit> commitOf;
+    /** Whether the causal tree of every commit is printed. */
+    private final boolean printTrees;
     /** The executions of the running propagation. */
     private final List<RecordedExecution> executions = new ArrayList<>();
     /** Records the effects of a reaction; created when the first reaction is tracked. */
@@ -49,16 +58,16 @@ public final class PropagationTracker implements ChangePropagationListener, Reac
     private EChange<EObject> calledWith;
     /** The trigger and reaction of the running execution, null if none is running. */
     private RecordedExecution running;
-    /** Whether the running propagation is tracked. */
-    private boolean tracking;
+    /** The commit of the running propagation; null if it is not tracked. */
+    private TrackedCommit tracking;
     /** The model file of every element before the running propagation: the model of elements deleted by it. */
     private Map<EObject, String> modelsBefore = Map.of();
 
-    private PropagationTracker(String scenario, InternalVirtualModel vsum, Function<EObject, Uuid> uuidOf, BooleanSupplier active) {
+    private PropagationTracker(CausalGraph graph, InternalVirtualModel vsum, Function<EObject, Uuid> uuidOf, boolean printTrees) {
+        this.graph = graph;
         this.vsum = vsum;
         this.uuidOf = uuidOf;
-        this.active = active;
-        this.graph = new CausalGraph(scenario);
+        this.printTrees = printTrees;
     }
 
     /**
@@ -73,7 +82,27 @@ public final class PropagationTracker implements ChangePropagationListener, Reac
      */
     public static PropagationTracker attach(String scenario, InternalVirtualModel vsum, Function<EObject, Uuid> uuidOf,
             BooleanSupplier active) {
-        PropagationTracker tracker = new PropagationTracker(scenario, vsum, uuidOf, active);
+        PropagationTracker tracker = new PropagationTracker(new CausalGraph(scenario), vsum, uuidOf, true);
+        tracker.commitOf = () -> active.getAsBoolean() ? new TrackedCommit(scenario, tracker.graph.commits().size() + 1) : null;
+        vsum.addChangePropagationListener(tracker);
+        return tracker;
+    }
+
+    /**
+     * Creates a tracker for a replay of recordings and registers it at the VSUM. Its graph holds the commits of all
+     * replayed scenarios in the order they were propagated, each with the scenario and number it had when recorded, e.g.
+     * R1 commit 2, R7 commit 1, R1 commit 3. The causal trees are not printed.
+     *
+     * @param replay   the name of the replay, e.g. "parallel"
+     * @param vsum     the VSUM the recordings are replayed on
+     * @param uuidOf   the UUID of an element of the VSUM, e.g. {@code ids::uuid}
+     * @param commitOf the recorded commit a propagation that starts now replays (e.g. R1 commit 2); null if it is not to
+     *                 be tracked
+     */
+    public static PropagationTracker attachToReplay(String replay, InternalVirtualModel vsum, Function<EObject, Uuid> uuidOf,
+            Supplier<TrackedCommit> commitOf) {
+        PropagationTracker tracker = new PropagationTracker(new CausalGraph(replay), vsum, uuidOf, false);
+        tracker.commitOf = commitOf;
         vsum.addChangePropagationListener(tracker);
         return tracker;
     }
@@ -88,10 +117,13 @@ public final class PropagationTracker implements ChangePropagationListener, Reac
     /** Starts listening to the reactions, if the commit is to be tracked. */
     @Override
     public void startedChangePropagation(VitruviusChange<Uuid> change) {
-        ReactionLog.stopListening(); // in case the previous propagation failed
-        tracking = active.getAsBoolean();
+        if (tracking != null) { // the previous propagation failed: forget it
+            ReactionLog.stopListening();
+            stopRecording();
+        }
+        tracking = commitOf.get();
         executions.clear();
-        if (tracking) {
+        if (tracking != null) {
             modelsBefore = VsumUtil.modelFilesOfAllElements(vsum);
             ReactionLog.listen(this);
         }
@@ -100,16 +132,18 @@ public final class PropagationTracker implements ChangePropagationListener, Reac
     /** Links the recorded executions into the graph and prints the causal tree of the commit. */
     @Override
     public void finishedChangePropagation(Iterable<PropagatedChange> propagated) {
-        if (!tracking) {
+        if (tracking == null) {
             return;
         }
-        tracking = false;
         ReactionLog.stopListening();
         stopRecording();
-        CausalGraph.Commit commit = new CausalGraphBuilder(graph.scenario(), graph.commits().size() + 1, uuidOf, this::modelOf)
+        CausalGraph.Commit commit = new CausalGraphBuilder(tracking.scenario(), tracking.number(), uuidOf, this::modelOf)
                 .build(propagated, executions);
+        tracking = null;
         graph.add(commit);
-        CausalTreePrinter.print(commit);
+        if (printTrees) {
+            CausalTreePrinter.print(commit);
+        }
     }
 
     // ------------------------------------------------------------------ executions of reactions

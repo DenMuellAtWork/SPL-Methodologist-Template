@@ -84,7 +84,7 @@ public final class CausalityReport {
     }
 
     /** Renders the DOT file with Graphviz, e.g. R1_R7.dot to R1_R7.svg; prints a hint if Graphviz is not installed. */
-    private static void render(Path dot, String format) {
+    public static void render(Path dot, String format) {
         Path output = dot.resolveSibling(dot.getFileName().toString().replaceFirst("\\.dot$", "." + format));
         try {
             Process process = new ProcessBuilder("dot", "-T" + format, dot.toString(), "-o", output.toString())

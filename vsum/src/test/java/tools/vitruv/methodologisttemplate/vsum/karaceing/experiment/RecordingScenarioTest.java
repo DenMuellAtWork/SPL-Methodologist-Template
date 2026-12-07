@@ -35,6 +35,7 @@ import tools.vitruv.framework.views.CommittableView;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.CausalGraph;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.PropagationTracker;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.causality.PropagationTracker.TrackedCommit;
 
 /**
  * The scenarios of {@link ReportScenarioTest}; every modification of a view is recorded with an own ChangeRecorder,
@@ -79,6 +80,10 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     private String folderUri;
     /** Which reactions the commits of the scenario triggered and what they changed (set when the initial state is loaded). */
     private PropagationTracker causality;
+    /** The recorded change the current thread replays on this VSUM, e.g. R1 commit 2 (see {@link #applyChange}). */
+    private final ThreadLocal<TrackedCommit> replaying = new ThreadLocal<>();
+    /** Whether the replays on this VSUM are tracked (see {@link #trackReplay}). */
+    private volatile boolean replayTracked;
 
     /**
      * A test that records a scenario or replays recordings; call {@link #loadInitialState} before using it (done by
@@ -116,6 +121,16 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     }
 
     /**
+     * Tracks the replays of recordings on this VSUM from now on: the returned graph receives every replayed commit with its
+     * scenario and number from the recording (e.g. R1 commit 2) and the reactions it triggered, in the order the commits
+     * were propagated - also when two recordings are replayed in parallel.
+     */
+    public CausalGraph trackReplay() {
+        replayTracked = true;
+        return PropagationTracker.attachToReplay(name, vsum, ids::uuid, replaying::get).graph();
+    }
+
+    /**
      * Loads the initial state (see {@link ReportScenarioTest#loadInitialState}) and adds a listener to the VSUM that, for
      * every propagated change, records the dialogs answered and - while a change of this scenario is propagated - its
      * report with UUIDs and the elements it changed. A {@link PropagationTracker} builds the causal graph of the commits of
@@ -132,7 +147,7 @@ public class RecordingScenarioTest extends ReportScenarioTest {
             /** Remembers the UUIDs of all elements, so that elements deleted by the propagation still have one. */
             @Override
             public void startedChangePropagation(VitruviusChange<Uuid> change) {
-                if (recording) {
+                if (recording || replayTracked && replaying.get() != null) {
                     ids.rememberUuids();
                 }
             }
@@ -256,6 +271,11 @@ public class RecordingScenarioTest extends ReportScenarioTest {
      * @param change    one of its recorded changes, e.g. {@code recording.changes().get(1)}
      */
     public void applyChange(RecordingScenarioTest recording, RecordedChange change) {
-        commit(view(change.rootTypes()).withChangeRecordingTrait(), relocate(change.change(), recording.folderUri, folderUri));
+        replaying.set(new TrackedCommit(recording.name(), recording.changes().indexOf(change) + 1));
+        try {
+            commit(view(change.rootTypes()).withChangeRecordingTrait(), relocate(change.change(), recording.folderUri, folderUri));
+        } finally {
+            replaying.remove();
+        }
     }
 }

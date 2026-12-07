@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 
 import tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RecordingScenarioTest.RecordedChange;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.values.ConflictValues;
 
 /**
  * Runs the scenarios of {@link ReportScenarioTest} for the experiments: records a scenario with a ChangeRecorder
@@ -79,19 +80,24 @@ public final class ScenarioRunner {
 
     /**
      * Replays both recordings without transaction manager on a fresh copy of the initial state in vsumFolder/sequential
-     * (a, then b) or vsumFolder/parallel (one thread each), logs the resulting state and returns the time in ms. Example:
-     * {@code long millis = replay(vsumFolder, true, r1, r7);} logs e.g.
+     * (a, then b) or vsumFolder/parallel (one thread each), logs the resulting state and returns the time in ms. The
+     * values of the conflict locations are collected in values: every eChange on them with the commit and reaction that
+     * made it, and their values at the end (the tracking of the reactions is included in the time). Example:
+     * {@code long millis = replay(vsumFolder, true, r1, r7, values);} logs e.g.
      * "[parallel] state: artefacts without feature [], configurations 122 constraints, 0 violated (40 ms)".
      *
      * @param vsumFolder the folder for the VSUM copy
      * @param parallel   whether a and b are replayed in two threads at the same time
      * @param a          the first recording, e.g. of R1
      * @param b          the second recording, e.g. of R7
+     * @param values     receives the history and the final values of the conflict locations of a and b in this run
      */
-    public static long replay(Path vsumFolder, boolean parallel, RecordingScenarioTest a, RecordingScenarioTest b) throws Exception {
+    public static long replay(Path vsumFolder, boolean parallel, RecordingScenarioTest a, RecordingScenarioTest b, ConflictValues values)
+            throws Exception {
         String mode = parallel ? "parallel" : "sequential";
         RecordingScenarioTest target = openInitialState(vsumFolder, mode);
         target.answerAs(List.of(a, b));
+        values.startRun(target, true);
 
         long start = System.nanoTime();
         if (parallel) {
@@ -103,6 +109,7 @@ public final class ScenarioRunner {
         long millis = millisSince(start);
 
         logState(mode, target);
+        values.endRun(target);
         target.vsum.dispose();
         return millis;
     }

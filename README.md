@@ -4,56 +4,75 @@ This project is a template for the methodologists who are creating a V-SUM.
 
 ## Parallel Change Experiment
 
-The scenario pairs R1 + R7, R2 + R3 and R6 + R9 of `ReportScenarioTest` are recorded and then applied in parallel
-(code in `vsum/src/test/java/tools/vitruv/methodologisttemplate/vsum/karaceing/experiment/`).
+The scenario pairs R1 + R7, R2 + R3 and R6 + R9 of `ReportScenarioTest` are recorded and then applied in parallel,
+once without and once with the Transaction Manager (code in
+`vsum/src/test/java/tools/vitruv/methodologisttemplate/vsum/karaceing/experiment/`).
 
-**Without Transaction Manager** (`RunParallel`):
+### Prerequisites
 
-```bash
-./mvnw -pl vsum -am test -Dtest='RunParallel' -Dsurefire.failIfNoSpecifiedTests=false
-```
+- **Transaction Manager** (only for `RunParallelWithTransactionManager`): it is not on Maven Central. Install it once
+  into the local Maven repository:
 
-**With Transaction Manager** (`RunParallelWithTransactionManager`):
+  ```bash
+  git clone -b implement-transactions https://github.com/vitruv-tools/Transaction-Manager.git
+  cd Transaction-Manager
+  ./mvnw -pl management -am install -Dmaven.test.skip=true -Dvitruv.version=4.0.0
+  ```
 
-```bash
-./mvnw -pl vsum -am test -Dtest='RunParallelWithTransactionManager' -Dsurefire.failIfNoSpecifiedTests=false
-```
+- **Graphviz** (optional): if `dot` is installed, the graphs are rendered to `.svg` and `.pdf`; otherwise only the
+  `.dot` files are written (render them later with e.g. `dot -Tsvg R1_R7.dot -o R1_R7.svg`).
 
-A single pair can be run with e.g. `-Dtest='RunParallel#r1AndR7'`.
+### How to run
 
-While recording, both tests print after every commit which reactions fired and which eChanges they made (causal tree),
-and at the end the eChange conflicts of the pair with the commits and reactions that caused them.
+Run the commands in the root folder of this repository. Add `-o` (offline) if all dependencies are already downloaded.
+
+| What | Command |
+|---|---|
+| Steps 1 + 2: without Transaction Manager | `./mvnw -pl vsum -am test -Dtest='RunParallelWithoutTransactionManager' -Dsurefire.failIfNoSpecifiedTests=false` |
+| Steps 1 + 3: with Transaction Manager | `./mvnw -pl vsum -am test -Dtest='RunParallelWithTransactionManager' -Dsurefire.failIfNoSpecifiedTests=false` |
+| Both | `./mvnw -pl vsum -am test -Dtest='RunParallelWithoutTransactionManager,RunParallelWithTransactionManager' -Dsurefire.failIfNoSpecifiedTests=false` |
+| One pair only | replace the test by e.g. `-Dtest='RunParallelWithTransactionManager#r6AndR9'` (`r1AndR7`, `r2AndR3`, `r6AndR9`) |
+
+In IntelliJ the test classes can also be run directly (green arrow next to the class or a single pair).
+
+### What the experiment does
+
+1. **Each scenario alone** (both tests): every scenario is recorded on its own copy of the initial state. After every
+   commit the test prints which reactions fired and which eChanges they made (causal tree); at the end it prints the
+   eChange conflicts of the pair (both change the same element of the initial state) with the commits and reactions that
+   caused them. The changed features of these elements are the *conflict locations*.
+2. **Both in parallel, without Transaction Manager** (`RunParallelWithoutTransactionManager`): the recordings are
+   replayed on one VSUM, once one after the other and once in two threads; the reactions run again. Printed: the
+   *value history* of every conflict location in the parallel run (which scenario, commit, reaction and eChange set which
+   value, in their order) and the final values of both runs (`*` = differs from the sequential run).
+3. **Both in parallel, with Transaction Manager** (`RunParallelWithTransactionManager`): the recorded eChanges (of the
+   role and the reactions) are applied as transactions, once with one thread (`tm-sequential`) and once with two
+   (`tm-parallel`). Printed: which transactions were blocked or aborted (with the eChange that failed and why), and the
+   final values of the conflict locations of both runs. Each run is also drawn as graph (see below).
+
+Lists are printed as their difference to the initial value, e.g. `+ANF-R06, +ANF-R09` (added elements in their order in
+the list, removed ones with `-`).
 
 ### Where to find the graphs
 
-After a run, the causal graphs are in **`vsum/target/causality/`** (one set of files per scenario pair; the full path is
-also printed at the end of each test):
+All files are written to **`vsum/target/causality/`**, one set per scenario pair (the full paths are also printed in the
+console). Shown here for R1 + R7, likewise `R2_R3*` and `R6_R9*`:
 
-| File | Content |
-|---|---|
-| `R1_R7.svg`, `R1_R7.pdf` | conflicts and their causes; other eChanges are summarized |
-| `R1_R7_full.svg`, `R1_R7_full.pdf` | all eChanges of both scenarios, nothing summarized |
-| `R1_R7.dot`, `R1_R7_full.dot` | Graphviz source of both graphs, e.g. `dot -Tpng R1_R7_full.dot -o R1_R7_full.png` |
-| `R1_R7.csv` | all eChanges as table (cause, reaction, model, UUID, conflicts) |
+| File | Written by | Content |
+|---|---|---|
+| `R1_R7.svg` / `.pdf` / `.dot` | both tests (step 1) | causal graph of both scenarios: the conflicts (red lines) and their causes; other eChanges are summarized |
+| `R1_R7_full.svg` / `.pdf` / `.dot` | both tests (step 1) | the same with all eChanges, nothing summarized |
+| `R1_R7.csv` | both tests (step 1) | all eChanges as table (cause, reaction, model, UUID, conflicts) |
+| `R1_R7_tm-sequential.svg` / `.pdf` / `.dot` | `RunParallelWithTransactionManager` (step 3) | the run with one thread, see below |
+| `R1_R7_tm-parallel.svg` / `.pdf` / `.dot` | `RunParallelWithTransactionManager` (step 3) | the run with two threads, see below |
 
-Likewise `R2_R3*` and `R6_R9*`. The `.svg`/`.pdf` files are only rendered if Graphviz (`dot`) is installed. The folder
-is overwritten by every run and deleted by `./mvnw clean`, so copy graphs you want to keep.
+The `tm-*` graphs read from top to bottom: the initial values of the conflict locations, then per round its transactions
+and the values after the round; the last table holds the final values. A transaction is green if it committed and red if
+it aborted; it lists its eChanges on conflict locations (yellow), the eChange that failed with the reason and the
+eChanges undone by the rollback. A dashed orange arrow means "blocked by"; values that changed in a round are yellow.
 
-That the causal graph contains every eChange of every commit at the right level of the recursion is checked for all
-scenarios R1-R9 by:
-
-```bash
-./mvnw -pl vsum -am test -Dtest='VerifyCausalGraph' -Dsurefire.failIfNoSpecifiedTests=false
-```
-
-The Transaction Manager is not on Maven Central. Install it once into the local Maven repository before running the
-second test:
-
-```bash
-git clone -b implement-transactions https://github.com/vitruv-tools/Transaction-Manager.git
-cd Transaction-Manager
-./mvnw -pl management -am install -Dmaven.test.skip=true -Dvitruv.version=4.0.0
-```
+The value history of step 2 is only printed in the console (no graph). The folder is overwritten by every run and
+deleted by `./mvnw clean`, so copy graphs you want to keep.
 
 ## Getting Started
 

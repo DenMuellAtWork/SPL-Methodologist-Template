@@ -221,7 +221,7 @@ public final class GraphvizExporter {
     }
 
     /** The text with line breaks at spaces, so that no line is much longer than {@link #LINE_LENGTH}. */
-    static String wrap(String text) {
+    public static String wrap(String text) {
         StringBuilder wrapped = new StringBuilder();
         int lineLength = 0;
         for (String word : text.split(" ")) {

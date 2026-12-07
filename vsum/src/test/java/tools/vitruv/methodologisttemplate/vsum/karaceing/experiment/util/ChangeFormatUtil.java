@@ -4,6 +4,7 @@ import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.ModelElementUtil.shortName;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -175,12 +176,16 @@ public final class ChangeFormatUtil {
     }
 
     /**
-     * A value in short form: the name of a model or metamodel element, otherwise the value itself. Examples:
-     * "FrontBrakeDiscBody" (Cylinder), "radius" (EAttribute), "0.008", "null".
+     * A value in short form: the name of a model or metamodel element, a list element by element, otherwise the value
+     * itself. Examples: "FrontBrakeDiscBody" (Cylinder), "radius" (EAttribute), "0.008", "null",
+     * "[FrontBrakeDiscHole1, FrontBrakeDiscHole2]" (list of Cylinders).
      */
-    private static String shortValue(Object value) {
+    public static String shortValue(Object value) {
         if (value instanceof ENamedElement metamodelElement) {
             return metamodelElement.getName();
+        }
+        if (value instanceof Collection<?> list) {
+            return list.stream().map(ChangeFormatUtil::shortValue).collect(Collectors.joining(", ", "[", "]"));
         }
         return value instanceof EObject element ? shortName(element) : String.valueOf(value);
     }
