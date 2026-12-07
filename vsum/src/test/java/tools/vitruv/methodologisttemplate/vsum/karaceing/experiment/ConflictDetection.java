@@ -29,23 +29,23 @@ public final class ConflictDetection {
      * children) to existing and FrontBrakeDiscHole1-6 and FrontBrakeDiscVented to createdHere and createdByScenario.
      *
      * @param change            a change propagated in the VSUM (original or consequential changes of a PropagatedChange)
-     * @param uuids             the UUIDs of the elements of the VSUM
+     * @param uuidLookup        looks up the UUIDs of the elements of the VSUM
      * @param createdByScenario the UUIDs of all elements created by the scenario so far; elements created here are added
      * @param existing          receives the UUIDs of the changed elements of the initial state
      * @param createdHere       receives the UUIDs of the changed elements created by the scenario
      */
-    public static void sortAffected(VitruviusChange<EObject> change, UuidLookup uuids, Set<Uuid> createdByScenario, Set<Uuid> existing,
+    public static void sortAffected(VitruviusChange<EObject> change, UuidLookup uuidLookup, Set<Uuid> createdByScenario, Set<Uuid> existing,
             Set<Uuid> createdHere) {
         for (EChange<EObject> eChange : change.getEChanges()) {
             if (eChange instanceof CreateEObject<EObject> create) {
-                Uuid uuid = uuids.uuid(create.getAffectedElement());
+                Uuid uuid = uuidLookup.uuidOf(create.getAffectedElement());
                 if (uuid != null) {
                     createdByScenario.add(uuid);
                 }
             }
         }
         for (EObject affected : change.getAffectedEObjects()) {
-            Uuid uuid = uuids.uuid(affected);
+            Uuid uuid = uuidLookup.uuidOf(affected);
             if (uuid != null) {
                 (createdByScenario.contains(uuid) ? createdHere : existing).add(uuid);
             }
@@ -80,7 +80,7 @@ public final class ConflictDetection {
                 if (!changedByBoth.isEmpty()) {
                     foundConflict = true;
                     System.out.println("  " + a.name() + " change " + (indexA + 1) + " and " + b.name() + " change " + (indexB + 1)
-                            + ": " + a.uuids().describe(changedByBoth));
+                            + ": " + a.uuidLookup().describe(changedByBoth));
                 }
             }
         }
@@ -90,7 +90,7 @@ public final class ConflictDetection {
 
         // elements created by a scenario do not exist in the other one: listed for information only
         for (RecordingScenarioTest scenario : List.of(a, b)) {
-            System.out.println("  created by " + scenario.name() + " (no conflict possible): " + scenario.uuids().describe(scenario.created()));
+            System.out.println("  created by " + scenario.name() + " (no conflict possible): " + scenario.uuidLookup().describe(scenario.created()));
         }
     }
 

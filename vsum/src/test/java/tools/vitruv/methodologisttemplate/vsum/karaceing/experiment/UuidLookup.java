@@ -46,7 +46,7 @@ final class UuidLookup {
 
     /**
      * Remembers the UUIDs of all elements; call it when a propagation starts. Example: a reaction deletes the BOM item of
-     * the old caliper housing (R2); afterwards the resolver no longer knows it, {@link #uuid} still finds its UUID here.
+     * the old caliper housing (R2); afterwards the resolver no longer knows it, {@link #uuidOf} still finds its UUID here.
      */
     void rememberUuids() {
         uuidsBefore = VsumUtil.uuidsOfAllElements(vsum);
@@ -59,7 +59,7 @@ final class UuidLookup {
      *
      * @param element an element of the VSUM (not of a view)
      */
-    Uuid uuid(EObject element) {
+    Uuid uuidOf(EObject element) {
         UuidResolver resolver = vsum.getUuidResolver();
         Uuid uuid = resolver.hasUuid(element) ? resolver.getUuid(element) : uuidsBefore.get(element);
         if (uuid != null) {
@@ -70,7 +70,7 @@ final class UuidLookup {
 
     /**
      * The readable name of the element with this UUID, e.g. "des.brakesystem BrakeDisk BRAKE/FrontBrakeDisk"; "?" if
-     * {@link #uuid} was never called for the element.
+     * {@link #uuidOf} was never called for the element.
      */
     String label(Uuid uuid) {
         return labels.getOrDefault(uuid, "?");

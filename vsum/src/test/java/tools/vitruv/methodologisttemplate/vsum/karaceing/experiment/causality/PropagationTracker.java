@@ -29,7 +29,7 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.VsumUti
  * eChange (the reactions of the VSUM run one after another). When the propagation is finished, {@link CausalGraphBuilder}
  * links the recorded executions with the eChanges of the role and the eChanges the VSUM recorded.
  *
- * <p>Usage: {@code PropagationTracker.attach("R1", vsum, uuids::uuid, () -> recording)} before the scenario runs, then
+ * <p>Usage: {@code PropagationTracker.attach("R1", vsum, uuidLookup::uuidOf, () -> recording)} before the scenario runs, then
  * {@link #graph()}. For a replay of two recordings on one VSUM, {@link #attachToReplay} tracks the commits of both
  * scenarios in one graph, in the order they were propagated.
  */
@@ -76,7 +76,7 @@ public final class PropagationTracker implements ChangePropagationListener, Reac
      *
      * @param scenario the scenario, e.g. "R1"
      * @param vsum     the VSUM the scenario runs on
-     * @param uuidOf   the UUID of an element of the VSUM, e.g. {@code uuids::uuid}
+     * @param uuidOf   the UUID of an element of the VSUM, e.g. {@code uuidLookup::uuidOf}
      * @param active   whether a propagation that starts now is to be tracked, e.g. only the commits of the scenario and not
      *                 the replays of recordings
      */
@@ -95,7 +95,7 @@ public final class PropagationTracker implements ChangePropagationListener, Reac
      *
      * @param replay   the name of the replay, e.g. "parallel"
      * @param vsum     the VSUM the recordings are replayed on
-     * @param uuidOf   the UUID of an element of the VSUM, e.g. {@code uuids::uuid}
+     * @param uuidOf   the UUID of an element of the VSUM, e.g. {@code uuidLookup::uuidOf}
      * @param commitOf the recorded commit a propagation that starts now replays (e.g. R1 commit 2); null if it is not to
      *                 be tracked
      */

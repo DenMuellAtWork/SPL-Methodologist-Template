@@ -73,7 +73,7 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     /** The UUIDs of all elements created by the scenario so far. */
     private final Set<Uuid> created = new HashSet<>();
     /** The UUIDs of the elements of the VSUM of this test (set when the initial state is loaded). */
-    private UuidLookup uuids;
+    private UuidLookup uuidLookup;
     /** Whether a change of this scenario is being propagated (not while recordings are replayed on this VSUM). */
     private volatile boolean recording;
     /** The folder of the VSUM as file URI, e.g. "file:/tmp/junit123/R1"; see {@link #applyChange}. */
@@ -111,8 +111,8 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     }
 
     /** The UUIDs of the elements of this VSUM and their readable names. */
-    public UuidLookup uuids() {
-        return uuids;
+    public UuidLookup uuidLookup() {
+        return uuidLookup;
     }
 
     /** The causal graph of the commits of the scenario: which eChanges triggered which reactions and what they changed. */
@@ -127,7 +127,7 @@ public class RecordingScenarioTest extends ReportScenarioTest {
      */
     public CausalGraph trackReplay() {
         replayTracked = true;
-        return PropagationTracker.attachToReplay(name, vsum, uuids::uuid, replaying::get).graph();
+        return PropagationTracker.attachToReplay(name, vsum, uuidLookup::uuidOf, replaying::get).graph();
     }
 
     /**
@@ -142,13 +142,13 @@ public class RecordingScenarioTest extends ReportScenarioTest {
     public void loadInitialState(Path storageFolder) {
         super.loadInitialState(storageFolder);
         folderUri = folderUri(vsum);
-        uuids = new UuidLookup(vsum);
+        uuidLookup = new UuidLookup(vsum);
         vsum.addChangePropagationListener(new ChangePropagationListener() {
             /** Remembers the UUIDs of all elements, so that elements deleted by the propagation still have one. */
             @Override
             public void startedChangePropagation(VitruviusChange<Uuid> change) {
                 if (recording || replayTracked && replaying.get() != null) {
-                    uuids.rememberUuids();
+                    uuidLookup.rememberUuids();
                 }
             }
 
@@ -172,17 +172,17 @@ public class RecordingScenarioTest extends ReportScenarioTest {
                         if (firstRound) {
                             // the original change of the first round is the change of the role, now with the elements of the
                             // VSUM: unlike the elements of the view, they have UUIDs
-                            last.report().addAll(shortReport(change.getOriginalChange(), uuids::uuid));
+                            last.report().addAll(shortReport(change.getOriginalChange(), uuidLookup::uuidOf));
                         }
-                        sortAffected(change.getOriginalChange(), uuids, created, last.existing(), last.created());
-                        sortAffected(change.getConsequentialChanges(), uuids, created, last.existing(), last.created());
+                        sortAffected(change.getOriginalChange(), uuidLookup, created, last.existing(), last.created());
+                        sortAffected(change.getConsequentialChanges(), uuidLookup, created, last.existing(), last.created());
                     }
                     firstRound = false;
                 }
             }
         });
         // after the listener above: it remembers the UUIDs of elements deleted by the propagation
-        causality = PropagationTracker.attach(name, vsum, uuids::uuid, () -> recording);
+        causality = PropagationTracker.attach(name, vsum, uuidLookup::uuidOf, () -> recording);
     }
 
     /**
@@ -210,7 +210,7 @@ public class RecordingScenarioTest extends ReportScenarioTest {
             change = recorder.endRecording();
         }
         // the elements of the view have no UUID yet: "new" marks the elements the scenario created in earlier changes
-        Set<String> createdEarlier = created.stream().map(uuids::label).collect(Collectors.toSet());
+        Set<String> createdEarlier = created.stream().map(uuidLookup::label).collect(Collectors.toSet());
         String description = describe(change, createdEarlier);
         log(name, "change " + (changes.size() + 1) + ":\n" + description);
         VitruviusChange<HierarchicalId> withIds = VitruviusChangeResolverFactory.forHierarchicalIds(resourceSet).assignIds(change);
@@ -225,7 +225,7 @@ public class RecordingScenarioTest extends ReportScenarioTest {
         } finally {
             recording = false;
         }
-        log(name, "change " + changes.size() + " changed existing elements " + uuids.describe(recorded.existing()));
+        log(name, "change " + changes.size() + " changed existing elements " + uuidLookup.describe(recorded.existing()));
     }
 
     /**
