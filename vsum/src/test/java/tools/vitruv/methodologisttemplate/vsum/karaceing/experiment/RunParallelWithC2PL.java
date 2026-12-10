@@ -83,6 +83,9 @@ public class RunParallelWithC2PL {
         ResultCsv.writeFailures(name + "-sequential-" + nameA + "-" + nameB, run, sequential, a, b);
         ResultCsv.writeFailures(name + "-sequential-" + nameB + "-" + nameA, run, reversed, b, a);
         ResultCsv.writeFailures(name + "-parallel", run, parallel, a, b);
+        ResultCsv.writePostconditionFailures(name + "-sequential-" + nameA + "-" + nameB, run, sequential);
+        ResultCsv.writePostconditionFailures(name + "-sequential-" + nameB + "-" + nameA, run, reversed);
+        ResultCsv.writePostconditionFailures(name + "-parallel", run, parallel);
         evaluate(nameA + " || " + nameB + " with transaction manager", nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
     }
 }

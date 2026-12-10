@@ -86,6 +86,9 @@ public class RunParallelWithS2PL {
         ResultCsv.writeFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameA + "-" + nameB, run, sequential, a, b);
         ResultCsv.writeFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameB + "-" + nameA, run, reversed, b, a);
         ResultCsv.writeFailures("s2pl-" + nameA + "-" + nameB + "-parallel", run, parallel, a, b);
+        ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameA + "-" + nameB, run, sequential);
+        ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameB + "-" + nameA, run, reversed);
+        ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-parallel", run, parallel);
         evaluate(nameA + " || " + nameB + " with S2PL", nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
     }
 }

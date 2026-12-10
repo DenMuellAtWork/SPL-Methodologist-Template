@@ -31,6 +31,9 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionM
  * {@code run} is the repetition of the test, {@code R} the scenario, {@code change} the number of the change in the scenario
  * (from 1), {@code pass} is 1 if the transaction of the change committed and 0 if it was aborted or could not be resolved.
  *
+ * <p>{@code s2pl-R6-R9-parallel-postconditions.csv} has the violated postconditions of the scenarios (columns {@code run,R,cause}, one row
+ * per scenario and run).
+ *
  * <p>Example of {@code s2pl-R6-R9-parallel-failures.csv}, one row per failed change, with the cause the scheduler reported (class
  * and first line of the message of the exception):
  * <pre>
@@ -95,7 +98,8 @@ final class ResultCsv {
                     RecordedChange change = changes.get(i);
                     for (var failure : result.failures()) {
                         if (failure.change() == change) {
-                            printer.printRecord(run, recording.name(), i + 1, cause(failure.exception()));
+                            printer.printRecord(run, recording.name(), i + 1,
+                                    describe(failure.exception().getCause() != null ? failure.exception().getCause() : failure.exception()));
                         }
                     }
                 }
@@ -104,12 +108,32 @@ final class ResultCsv {
     }
 
     /**
-     * The cause of a failed change: the class and the first line of the message of the exception the scheduler reported (the
-     * cause of the exception of the result, if there is one), e.g. "IllegalStateException: dangling object ... detected".
+     * Adds a row for every violated postcondition of the result to {@code DIRECTORY/name-postconditions.csv}: the number of the run,
+     * the scenario whose postconditions do not hold and the first failed check (there is no number of a change, the postconditions
+     * are checked on the result of the whole application). The first run (1) starts the file with the header, the later runs append.
+     *
+     * @param name   the name of the file without "-postconditions.csv", the same as for {@link #write}, e.g. "s2pl-R6-R9-parallel"
+     * @param run    the repetition of the test, starting with 1
+     * @param result the result of the application of the recordings
      */
-    private static String cause(RuntimeException exception) {
-        Throwable cause = exception.getCause() != null ? exception.getCause() : exception;
-        String message = cause.getMessage() == null ? "" : cause.getMessage().lines().findFirst().orElse("");
-        return cause.getClass().getSimpleName() + (message.isEmpty() ? "" : ": " + message);
+    static void writePostconditionFailures(String name, int run, ReplayResult result) throws IOException {
+        Files.createDirectories(DIRECTORY);
+        CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("run", "R", "cause").setSkipHeaderRecord(run != 1).get();
+        StandardOpenOption mode = run == 1 ? StandardOpenOption.TRUNCATE_EXISTING : StandardOpenOption.APPEND;
+        try (Writer writer = Files.newBufferedWriter(DIRECTORY.resolve(name + "-postconditions.csv"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, mode); CSVPrinter printer = new CSVPrinter(writer, format)) {
+            for (var failure : result.postconditionFailures()) {
+                printer.printRecord(run, failure.scenario(), describe(failure.error()));
+            }
+        }
+    }
+
+    /**
+     * The class and the first line of the message of the throwable, e.g. "IllegalStateException: dangling object ... detected" or
+     * "AssertionFailedError: the separate ABS block is removed ==> expected: &lt;null&gt; but was: ...".
+     */
+    private static String describe(Throwable throwable) {
+        String message = throwable.getMessage() == null ? "" : throwable.getMessage().lines().findFirst().orElse("");
+        return throwable.getClass().getSimpleName() + (message.isEmpty() ? "" : ": " + message);
     }
 }
