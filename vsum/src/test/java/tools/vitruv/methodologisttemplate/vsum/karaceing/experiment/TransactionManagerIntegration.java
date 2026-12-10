@@ -16,6 +16,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -37,10 +40,13 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunn
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunner.ReplayResult;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.TransactionState;
+import tools.vitruv.transactions.management.TransactionStatus;
 import tools.vitruv.transactions.management.locking.C2PLScheduler;
+import tools.vitruv.transactions.management.locking.LockComputer;
 import tools.vitruv.transactions.management.locking.ReactionFootprintLockComputer;
 import tools.vitruv.transactions.management.locking.S2PLScheduler;
 import tools.vitruv.transactions.management.scheduling.Scheduler;
+import tools.vitruv.transactions.management.scheduling.TransactionExecutorThread;
 import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
 
 /**
@@ -216,6 +222,11 @@ public final class TransactionManagerIntegration {
     private static ReplayResult apply(Path vsumFolder, boolean parallel, Protocol protocol, TransactionRecording a, TransactionRecording b)
             throws Exception {
         boolean s2pl = protocol == Protocol.S2PL;
+        // TEMPORARY diagnostic: the reactions log which of them passed their precondition check at TRACE level
+        if (System.getenv("EXPERIMENT_REACTION_TRACE") != null) {
+            org.apache.logging.log4j.core.config.Configurator.setLevel(System.getenv("EXPERIMENT_REACTION_TRACE"),
+                    org.apache.logging.log4j.Level.TRACE);
+        }
         // the order is part of the name, so that an application in the other order (b, then a) gets its own copy
         String mode = (s2pl ? "s2pl-" : "tm-") + (parallel ? "parallel" : "sequential-" + a.name() + "-" + b.name());
         RecordingScenarioTest target = ScenarioRunner.openInitialState(vsumFolder, mode);
@@ -238,7 +249,7 @@ public final class TransactionManagerIntegration {
         Map<TransactionState<EObject>, List<Uuid>> targetUuids = new ConcurrentHashMap<>();
         ThreadLocal<TransactionState<EObject>> running = new ThreadLocal<>();
         if (s2pl) {
-            target.vsum.addChangePropagationListener(rememberTargetUuids(running, targetUuids));
+            target.vsum.addChangePropagationListener(rememberTargetUuids(mode, target.vsum, running, targetUuids));
         }
         // written by the scheduler threads (aborts) and the main thread
         List<RecordedChangeReplayResult> failures = new CopyOnWriteArrayList<>();
@@ -254,6 +265,7 @@ public final class TransactionManagerIntegration {
             Map<TransactionState<EObject>, CreatedByTransaction> createdByTransaction = new HashMap<>();
             LoggingObserver observer = new LoggingObserver(mode, running, failures);
             scheduler.addListener(observer);
+            diagLabels = observer.labels;
             for (TransactionRecording recording : round) {
                 int index = next.get(recording);
                 if (index >= recording.transactions().size()) {
@@ -311,7 +323,25 @@ public final class TransactionManagerIntegration {
          * @param change      the change of the transaction
          * @param beforeStart called with the transaction before it starts to run, e.g. to name it for the log
          */
-        TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart);
+        default TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart) {
+            return admitConcurrently(change, beforeStart, false);
+        }
+
+        /**
+         * Like {@link #admitConcurrently(VitruviusChange, Consumer)}; with {@code reserved}, {@link #reserve()} was called for this
+         * transaction before, so it is not counted again.
+         */
+        TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart,
+                boolean reserved);
+
+        /**
+         * Counts a transaction that is going to be admitted by another thread, so that the wait loop of the scheduler does not end
+         * before it was admitted and ran.
+         */
+        void reserve();
+
+        /** Takes back a reservation of which no transaction was admitted, and wakes the wait loop so that it checks its counter. */
+        void release();
     }
 
     /** The same for the C2PL scheduler. */
@@ -324,14 +354,29 @@ public final class TransactionManagerIntegration {
         }
 
         @Override
-        public TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart) {
+        public TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart,
+                boolean reserved) {
             synchronized (admissionLock) {
                 var transaction = lockManager.submitTransaction(change);
                 beforeStart.accept(transaction);
-                submittedTasksCounter.incrementAndGet();
+                if (!reserved) {
+                    submittedTasksCounter.incrementAndGet();
+                }
                 startExecutionOf(createNewExecutorThread(transaction));
                 return transaction;
             }
+        }
+
+        @Override
+        public void reserve() {
+            submittedTasksCounter.incrementAndGet();
+        }
+
+        @Override
+        public void release() {
+            submittedTasksCounter.decrementAndGet();
+            // a result that changes nothing, only to let the wait loop check its counter again
+            finishedThreadQueue.offer(new TransactionExecutorThread.Result<>(TransactionStatus.BLOCKED, List.of()));
         }
     }
 
@@ -347,19 +392,34 @@ public final class TransactionManagerIntegration {
         /** Admissions are serialised among themselves (not with the wait loop). */
         private final Object admissionLock = new Object();
 
-        ChainedS2PLScheduler(InternalVirtualModel vsum, int maximumConcurrentNumberOfThreads, ReactionFootprintLockComputer locks) {
+        ChainedS2PLScheduler(InternalVirtualModel vsum, int maximumConcurrentNumberOfThreads, LockComputer locks) {
             super(vsum, maximumConcurrentNumberOfThreads, locks);
         }
 
         @Override
-        public TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart) {
+        public TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart,
+                boolean reserved) {
             synchronized (admissionLock) {
                 var transaction = lockManager.submitTransaction(change);
                 beforeStart.accept(transaction);
-                submittedTasksCounter.incrementAndGet();
+                if (!reserved) {
+                    submittedTasksCounter.incrementAndGet();
+                }
                 startExecutionOf(createNewExecutorThread(transaction));
                 return transaction;
             }
+        }
+
+        @Override
+        public void reserve() {
+            submittedTasksCounter.incrementAndGet();
+        }
+
+        @Override
+        public void release() {
+            submittedTasksCounter.decrementAndGet();
+            // a result that changes nothing, only to let the wait loop check its counter again
+            finishedThreadQueue.offer(new TransactionExecutorThread.Result<>(TransactionStatus.BLOCKED, List.of()));
         }
     }
 
@@ -442,22 +502,44 @@ public final class TransactionManagerIntegration {
     private static void runChains(String mode, RecordingScenarioTest target, boolean s2pl, TransactionRecording a, TransactionRecording b,
             Map<TransactionRecording, Map<Uuid, EObject>> createdElements, Map<TransactionState<EObject>, List<Uuid>> targetUuids,
             ThreadLocal<TransactionState<EObject>> running, List<RecordedChangeReplayResult> failures) {
+        // TEMPORARY diagnostic, with the environment variable EXPERIMENT_LOCK_LOG: which locks the transactions request (see LockLogging)
+        LockComputer stepLocks = new ReactionFootprintLockComputer(target.vsum);
+        // TEMPORARY experiment, with the environment variable EXPERIMENT_CORR_LOCKS: a lock for the correspondences (see CorrespondenceLocks)
+        if (s2pl && System.getenv(CorrespondenceLocks.ENABLED) != null) {
+            stepLocks = new CorrespondenceLocks(stepLocks,
+                    new tools.vitruv.dsls.reactions.runtime.access.ReactionsPropagationFootprints(target.vsum.getChangePropagationSpecifications()));
+        }
+        LockLogging lockLogging = null;
+        if (s2pl && System.getenv(LockLogging.ENABLED) != null) {
+            lockLogging = new LockLogging(stepLocks, running, mode);
+            stepLocks = lockLogging;
+        }
         ChainScheduler scheduler = s2pl
-                ? new ChainedS2PLScheduler(target.vsum, 2, new ReactionFootprintLockComputer(target.vsum))
+                ? new ChainedS2PLScheduler(target.vsum, 2, stepLocks)
                 : new ChainedC2PLScheduler(target.vsum, 2);
         LoggingObserver observer = new LoggingObserver(mode, running, failures);
         scheduler.addListener(observer);
+        diagLabels = observer.labels;
         Map<TransactionRecording, Integer> next = new ConcurrentHashMap<>(Map.of(a, 0, b, 0));
         Map<TransactionState<EObject>, TransactionRecording> chainOf = new ConcurrentHashMap<>();
         Map<TransactionState<EObject>, CreatedByTransaction> createdByTransaction = new ConcurrentHashMap<>();
-        Consumer<TransactionRecording> admitNext = new Consumer<>() {
+        // TEMPORARY experiment, with the environment variable EXPERIMENT_RESOLVER_THREAD: the next change is resolved and admitted by a
+        // dedicated thread instead of the scheduler thread that ran the previous change. Resolving looks up elements by UUID, which marks
+        // them as touched in the transaction of the calling thread (ElementRemovalTracker); on a scheduler thread, that transaction ends
+        // with the next transaction of this thread, which may be after another scenario removed the elements: "dangling object".
+        boolean separateThread = System.getenv("EXPERIMENT_RESOLVER_THREAD") != null;
+        ExecutorService resolverThread = separateThread ? Executors.newSingleThreadExecutor(r -> new Thread(r, "chain-resolver")) : null;
+        BiConsumer<TransactionRecording, Boolean> admitNext = new BiConsumer<>() {
             @Override
-            public void accept(TransactionRecording recording) {
+            public void accept(TransactionRecording recording, Boolean reserved) {
                 // a change that cannot be resolved is recorded as failed; the chain goes on with the next one
                 while (true) {
                     int index = next.get(recording);
                     List<List<EChange<Uuid>>> transactions = s2pl ? recording.roleChanges() : recording.transactions();
                     if (index >= transactions.size()) {
+                        if (reserved) {
+                            scheduler.release();
+                        }
                         return;
                     }
                     next.put(recording, index + 1);
@@ -474,7 +556,7 @@ public final class TransactionManagerIntegration {
                             chainOf.put(admitted, recording);
                             createdByTransaction.put(admitted, new CreatedByTransaction(createdElements.get(recording),
                                     createdElementsOf(transactions.get(index))));
-                        });
+                        }, reserved);
                         return;
                     } catch (RuntimeException e) {
                         log(mode, label + " FAILED to resolve: " + e);
@@ -485,18 +567,39 @@ public final class TransactionManagerIntegration {
                 }
             }
         };
+        LockLogging finalLockLogging = lockLogging;
         observer.onFinished = finished -> {
-            if (s2pl) {
-                replaceByElementsInModel(Map.of(finished, createdByTransaction.get(finished)), targetUuids, target.vsum.getUuidResolver());
+            if (finalLockLogging != null) {
+                finalLockLogging.finished(finished, observer.labels.get(finished));
             }
             TransactionRecording recording = chainOf.get(finished);
-            if (recording != null) {
-                admitNext.accept(recording);
+            Runnable followUp = () -> {
+                try {
+                    if (s2pl) {
+                        replaceByElementsInModel(Map.of(finished, createdByTransaction.get(finished)), targetUuids,
+                                target.vsum.getUuidResolver());
+                    }
+                    if (recording != null) {
+                        admitNext.accept(recording, separateThread);
+                    }
+                } catch (RuntimeException e) {
+                    log(mode, "chain of " + (recording == null ? "?" : recording.name()) + " FAILED: " + e);
+                }
+            };
+            if (!separateThread) {
+                followUp.run();
+            } else if (recording != null
+                    && next.get(recording) < (s2pl ? recording.roleChanges() : recording.transactions()).size()) {
+                scheduler.reserve();
+                resolverThread.execute(followUp);
             }
         };
-        admitNext.accept(a);
-        admitNext.accept(b);
+        admitNext.accept(a, false);
+        admitNext.accept(b, false);
         scheduler.waitForApplicationOfRunningTransactions();
+        if (resolverThread != null) {
+            resolverThread.shutdown();
+        }
     }
 
     /**
@@ -527,12 +630,48 @@ public final class TransactionManagerIntegration {
      * that has these UUIDs, so they are stored for the running transaction; after a restart (deadlock victim) the later ones
      * replace them.
      */
-    private static ChangePropagationListener rememberTargetUuids(ThreadLocal<TransactionState<EObject>> running,
-            Map<TransactionState<EObject>, List<Uuid>> targetUuids) {
+    /** TEMPORARY diagnostic (EXPERIMENT_PROPAGATION_LOG): the labels of the transactions of the running chains, set by runChains. */
+    private static volatile Map<TransactionState<EObject>, String> diagLabels;
+
+    /** TEMPORARY diagnostic: the BOM items that correspond (tag "overlap") to the CAD part FrontCaliperBody, or "no part" if it is gone. */
+    private static String diagCorrespondences(InternalVirtualModel vsum) {
+        try {
+            EObject part = null;
+            for (var resource : vsum.getViewSourceModels()) {
+                if (resource.getURI().lastSegment().equals("des.cad") && !resource.getContents().isEmpty()) {
+                    for (var it = resource.getAllContents(); it.hasNext() && part == null;) {
+                        EObject candidate = it.next();
+                        if ("FrontCaliperBody".equals(tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngUtil.nameOf(candidate))) {
+                            part = candidate;
+                        }
+                    }
+                }
+            }
+            if (part == null) {
+                return "no part";
+            }
+            var view = vsum.getCorrespondenceModel().getEditableView(tools.vitruv.dsls.reactions.runtime.correspondence.ReactionsCorrespondence.class,
+                    tools.vitruv.dsls.reactions.runtime.correspondence.CorrespondenceFactory.eINSTANCE::createReactionsCorrespondence);
+            return "part in model=" + (part.eResource() != null) + " items=" + view.getCorrespondingEObjects(part, "overlap").stream()
+                    .map(tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngUtil::nameOf).toList();
+        } catch (RuntimeException e) {
+            return "error " + e;
+        }
+    }
+
+    private static ChangePropagationListener rememberTargetUuids(String mode, InternalVirtualModel vsum,
+            ThreadLocal<TransactionState<EObject>> running, Map<TransactionState<EObject>, List<Uuid>> targetUuids) {
         return new ChangePropagationListener() {
             @Override
             public void startedChangePropagation(VitruviusChange<Uuid> change) {
                 TransactionState<EObject> transaction = running.get();
+                if (transaction != null && System.getenv("EXPERIMENT_PROPAGATION_LOG") != null) {
+                    Map<TransactionState<EObject>, String> labels = diagLabels;
+                    String label = labels == null ? "?" : String.valueOf(labels.get(transaction));
+                    if (label.startsWith("R2 change 2")) {
+                        log(mode, "CORR start " + label + ": " + diagCorrespondences(vsum));
+                    }
+                }
                 if (transaction != null) {
                     targetUuids.put(transaction, createdElementsOf(new ArrayList<>(change.getEChanges())));
                 }
@@ -540,7 +679,53 @@ public final class TransactionManagerIntegration {
 
             @Override
             public void finishedChangePropagation(Iterable<PropagatedChange> propagated) {
-                // nothing to do
+                if (System.getenv("EXPERIMENT_PROPAGATION_LOG") == null) {
+                    return;
+                }
+                // TEMPORARY diagnostic: what the reactions changed and deleted while a transaction was propagated
+                TransactionState<EObject> transaction = running.get();
+                Map<TransactionState<EObject>, String> labels = diagLabels;
+                String label = transaction == null || labels == null ? "?" : String.valueOf(labels.get(transaction));
+                for (PropagatedChange propagatedChange : propagated) {
+                    List<String> deletes = new ArrayList<>();
+                    var consequential = propagatedChange.getConsequentialChanges().getEChanges();
+                    for (EChange<EObject> eChange : consequential) {
+                        if (eChange instanceof tools.vitruv.change.atomic.eobject.DeleteEObject<EObject> delete) {
+                            deletes.add(delete.getAffectedElement().eClass().getName() + ":"
+                                    + tools.vitruv.methodologisttemplate.consistency.karaceing.KARaceIngUtil.nameOf(delete.getAffectedElement()));
+                        }
+                    }
+                    log(mode, "PROPAGATION " + label + " consequential changes=" + consequential.size() + " deleted=" + deletes);
+                    if (label.startsWith("R2 change 2")) {
+                        log(mode, "CORR end " + label + ": " + diagCorrespondences(vsum));
+                    }
+                    if (label.startsWith("R2 change 2")) {
+                        Map<String, Integer> original = new java.util.TreeMap<>();
+                        for (EChange<EObject> eChange : propagatedChange.getOriginalChange().getEChanges()) {
+                            String kind = eChange.eClass().getName();
+                            if (eChange instanceof tools.vitruv.change.atomic.feature.FeatureEChange<EObject, ?> feature) {
+                                kind += " " + feature.getAffectedElement().eClass().getName() + "." + feature.getAffectedFeature().getName();
+                            } else if (eChange instanceof tools.vitruv.change.atomic.eobject.EObjectExistenceEChange<EObject> existence) {
+                                kind += " " + existence.getAffectedElement().eClass().getName();
+                            }
+                            original.merge(kind, 1, Integer::sum);
+                        }
+                        original.forEach((kind, count) -> log(mode, "ORIG " + label + " " + count + " x " + kind));
+                    }
+                    if (label.startsWith("R2 change 2") && !consequential.isEmpty()) {
+                        Map<String, Integer> kinds = new java.util.TreeMap<>();
+                        for (EChange<EObject> eChange : consequential) {
+                            String kind = eChange.eClass().getName();
+                            if (eChange instanceof tools.vitruv.change.atomic.feature.FeatureEChange<EObject, ?> feature) {
+                                kind += " " + feature.getAffectedElement().eClass().getName() + "." + feature.getAffectedFeature().getName();
+                            } else if (eChange instanceof tools.vitruv.change.atomic.eobject.EObjectExistenceEChange<EObject> existence) {
+                                kind += " " + existence.getAffectedElement().eClass().getName();
+                            }
+                            kinds.merge(kind, 1, Integer::sum);
+                        }
+                        kinds.forEach((kind, count) -> log(mode, "KIND " + label + " " + count + " x " + kind));
+                    }
+                }
             }
         };
     }
