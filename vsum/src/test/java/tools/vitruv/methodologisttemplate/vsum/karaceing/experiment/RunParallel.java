@@ -95,7 +95,7 @@ public class RunParallel {
     /**
      * Prints the time and the failed changes and violated postconditions of the three replays, and asserts that, without
      * conflicts, both sequential replays apply all changes and satisfy the postconditions of both scenarios. Used for the
-     * replays with and without transaction manager ({@link RunParallelWithTransactionManager}).
+     * replays with and without transaction manager ({@link RunParallelWithC2PL}, {@link RunParallelWithS2PL}).
      *
      * @param title      what was run, e.g. "R1 || R7"
      * @param nameA      the first scenario, e.g. "R1"

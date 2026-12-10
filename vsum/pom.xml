@@ -84,7 +84,7 @@
         </dependency>
 
         <!-- Transaction Manager (https://github.com/vitruv-tools/Transaction-Manager, branch implement-transactions),
-             installed locally with: ./mvnw -pl management -am install -Dmaven.test.skip=true -Dvitruv.version=4.0.0 -->
+             installed locally with: ./mvnw -pl management -am install -Dmaven.test.skip=true -->
         <dependency>
             <groupId>tools.vitruv</groupId>
             <artifactId>management</artifactId>

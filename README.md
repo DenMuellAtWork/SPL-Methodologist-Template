@@ -13,10 +13,16 @@ The scenario pairs R1 + R7, R2 + R3 and R6 + R9 of `ReportScenarioTest` are reco
 ./mvnw -pl vsum -am test -Dtest='RunParallel' -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-**With Transaction Manager** (`RunParallelWithTransactionManager`):
+**With Transaction Manager, conservative two-phase locking** (`RunParallelWithC2PL`; applies the recorded changes of the reactions):
 
 ```bash
-./mvnw -pl vsum -am test -Dtest='RunParallelWithTransactionManager' -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw -pl vsum -am test -Dtest='RunParallelWithC2PL' -Dsurefire.failIfNoSpecifiedTests=false
+```
+
+**With Transaction Manager, strict two-phase locking** (`RunParallelWithS2PL`; propagates the changes of the roles through the reactions):
+
+```bash
+./mvnw -pl vsum -am test -Dtest='RunParallelWithS2PL' -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 A single pair can be run with e.g. `-Dtest='RunParallel#r1AndR7'`.
@@ -27,7 +33,7 @@ second test:
 ```bash
 git clone -b implement-transactions https://github.com/vitruv-tools/Transaction-Manager.git
 cd Transaction-Manager
-./mvnw -pl management -am install -Dmaven.test.skip=true -Dvitruv.version=4.0.0
+./mvnw -pl management -am install -Dmaven.test.skip=true
 ```
 
 ## Getting Started

@@ -1,5 +1,6 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
 
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest.POSTCONDITIONS;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest.STATE_POSTCONDITIONS;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.log;
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.util.LoggingUtil.logState;
@@ -17,6 +18,14 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.LoggerContext;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
+import org.apache.logging.log4j.core.config.Configurator;
+import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 
@@ -36,18 +45,31 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunn
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.locking.C2PLScheduler;
+import tools.vitruv.transactions.management.locking.C2PLThread;
+import tools.vitruv.transactions.management.locking.ReactionFootprintLockComputer;
+import tools.vitruv.transactions.management.locking.S2PLScheduler;
+import tools.vitruv.transactions.management.locking.S2PLThread;
+import tools.vitruv.transactions.management.scheduling.Scheduler;
 import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
 
 /**
  * Applies recorded scenarios with the Transaction Manager (https://github.com/vitruv-tools/Transaction-Manager, branch
  * implement-transactions).
  *
- * <p>Every change of a scenario (one {@code change(...)} call) becomes one transaction. The transaction manager applies
- * the atomic changes of a transaction directly to the models, without consistency preservation: a transaction therefore
- * contains the change of the role and the changes the reactions made while propagating it in the recording VSUM. The
- * {@link C2PLScheduler} (conservative two-phase locking) acquires the locks of all atomic changes of a transaction before
- * applying it; a transaction that needs a lock held by another one is blocked and restarted later, a transaction whose
- * atomic change cannot be applied is rolled back (aborted).
+ * <p>Every change of a scenario (one {@code change(...)} call) becomes one transaction. There are two protocols
+ * ({@link Protocol}):
+ * <ul>
+ * <li>{@link Protocol#C2PL}: the {@link C2PLScheduler} (conservative two-phase locking) applies the atomic changes of a
+ * transaction directly to the models, without consistency preservation: a transaction therefore contains the change of the
+ * role and the changes the reactions made while propagating it in the recording VSUM. It acquires the locks of all atomic
+ * changes before applying them; a transaction that needs a lock held by another one is blocked and restarted later, a
+ * transaction whose atomic change cannot be applied is rolled back (aborted). The changes of the reactions are applied as
+ * recorded, including the list positions of the recording VSUM, which may not exist after the other scenario.</li>
+ * <li>{@link Protocol#S2PL}: the {@link S2PLScheduler} (strict two-phase locking) gets only the change of the role and
+ * propagates it through the reactions of the VSUM, locking every propagation step (with the footprints of the reactions,
+ * {@link ReactionFootprintLockComputer}). The reactions run on the current state, so their positions are always valid, and the
+ * notifications and correspondences are produced.</li>
+ * </ul>
  */
 public final class TransactionManagerIntegration {
 
@@ -55,12 +77,85 @@ public final class TransactionManagerIntegration {
     private TransactionManagerIntegration() {
     }
 
+    /** The protocols of the Transaction Manager that apply the recorded transactions. */
+    public enum Protocol {
+        /** Conservative two-phase locking: applies the recorded atomic changes, including those of the reactions. */
+        C2PL,
+        /** Strict two-phase locking: propagates the change of the role through the reactions. */
+        S2PL
+    }
+
+    /**
+     * Collects why transactions were aborted. The Transaction Manager only tells its observers that a transaction is aborted;
+     * the cause is in the WARN message of its executor thread: {@link C2PLThread} ("Failed to apply transaction {} due to {}, rolling
+     * back") and {@link S2PLThread} ("Propagation of {} failed, aborting it", with the exception; or "Propagation of {} ended with {}
+     * ..."). The first parameter is the transaction. The default level of log4j hides the warnings, so the collector sets the level
+     * of these loggers to WARN; it does not pass them on to the console.
+     */
+    private static final class AbortCauseCollector extends AbstractAppender {
+        /** The loggers of the executor threads. */
+        private static final List<String> LOGGERS = List.of(C2PLThread.class.getName(), S2PLThread.class.getName());
+        /** The cause of the abort of each transaction. */
+        private final Map<TransactionState<EObject>, Throwable> causes = new ConcurrentHashMap<>();
+
+        AbortCauseCollector() {
+            super("AbortCauseCollector", null, null, true, Property.EMPTY_ARRAY);
+        }
+
+        @SuppressWarnings("unchecked")
+        @Override
+        public void append(LogEvent event) {
+            Object[] parameters = event.getMessage().getParameters();
+            if (LOGGERS.contains(event.getLoggerName()) && parameters != null && parameters.length >= 1
+                    && parameters[0] instanceof TransactionState<?> transaction) {
+                Throwable cause = event.getThrown() != null ? event.getThrown()
+                        : parameters.length >= 2 && parameters[1] instanceof Throwable thrown ? thrown
+                        : new IllegalStateException(event.getMessage().getFormattedMessage());
+                causes.put((TransactionState<EObject>) transaction, cause);
+            }
+        }
+
+        /** The cause of the abort of the transaction, or null if it is unknown. */
+        Throwable causeOf(TransactionState<EObject> transaction) {
+            return causes.get(transaction);
+        }
+
+        /** Starts collecting the WARN messages of the executor threads. */
+        void attach() {
+            start();
+            LoggerContext context = (LoggerContext) LogManager.getContext(false);
+            for (String logger : LOGGERS) {
+                Configurator.setLevel(logger, Level.WARN);
+                LoggerConfig config = context.getConfiguration().getLoggerConfig(logger);
+                config.setAdditive(false);
+                config.addAppender(this, Level.WARN, null);
+            }
+        }
+
+        /** Stops collecting. */
+        void detach() {
+            LoggerContext context = (LoggerContext) LogManager.getContext(false);
+            for (String logger : LOGGERS) {
+                LoggerConfig config = context.getConfiguration().getLoggerConfig(logger);
+                config.removeAppender(getName());
+                config.setAdditive(true);
+            }
+            stop();
+        }
+    }
+
     /**
      * A recorded scenario and its transactions: per change the atomic changes of the role and of the reactions, with UUIDs.
      * Example: R1 has three transactions; the second holds "FrontBrakeDisk ventilated false to true" (role) and "BOM
      * specification solid to vented" (reaction).
+     *
+     * @param scenario    the recorded scenario
+     * @param transactions per change the atomic changes of the role followed by those of the reactions
+     * @param roleChanges  per change only the atomic changes of the role (the first part of the transaction), which the reactions
+     *                     of another VSUM propagate themselves ({@link Protocol#S2PL})
      */
-    public record TransactionRecording(RecordingScenarioTest scenario, List<List<EChange<Uuid>>> transactions) {
+    public record TransactionRecording(RecordingScenarioTest scenario, List<List<EChange<Uuid>>> transactions,
+            List<List<EChange<Uuid>>> roleChanges) {
         /** The name of the scenario, e.g. "R1". */
         public String name() {
             return scenario.name();
@@ -78,9 +173,10 @@ public final class TransactionManagerIntegration {
      */
     public static TransactionRecording record(Path vsumFolder, String name) throws Exception {
         List<List<EChange<Uuid>>> transactions = new ArrayList<>();
+        List<List<EChange<Uuid>>> roleChanges = new ArrayList<>();
         RecordingScenarioTest scenario = ScenarioRunner.record(vsumFolder, name,
-                test -> test.vsum.addChangePropagationListener(new TransactionRecorder(test.vsum, transactions)));
-        return new TransactionRecording(scenario, transactions);
+                test -> test.vsum.addChangePropagationListener(new TransactionRecorder(test.vsum, transactions, roleChanges)));
+        return new TransactionRecording(scenario, transactions, roleChanges);
     }
 
     /** Collects per propagation the change of the role (already with UUIDs) and the changes of the reactions (converted to UUIDs). */
@@ -89,24 +185,31 @@ public final class TransactionManagerIntegration {
         private final InternalVirtualModel vsum;
         /** The transactions recorded so far, one per propagation. */
         private final List<List<EChange<Uuid>>> transactions;
+        /** The changes of the role of each propagation, without those of the reactions. */
+        private final List<List<EChange<Uuid>>> roleChanges;
         /** The transaction of the running propagation. */
         private List<EChange<Uuid>> transaction;
+        /** The change of the role of the running propagation. */
+        private List<EChange<Uuid>> roleChange;
         /** The UUIDs of all elements when the running propagation started. */
         private Map<EObject, Uuid> uuidsBefore;
 
         /**
          * @param vsum         the VSUM the scenario runs on
          * @param transactions the list to add a transaction to after every propagation
+         * @param roleChanges  the list to add the change of the role (without the reactions) to after every propagation
          */
-        TransactionRecorder(InternalVirtualModel vsum, List<List<EChange<Uuid>>> transactions) {
+        TransactionRecorder(InternalVirtualModel vsum, List<List<EChange<Uuid>>> transactions, List<List<EChange<Uuid>>> roleChanges) {
             this.vsum = vsum;
             this.transactions = transactions;
+            this.roleChanges = roleChanges;
         }
 
         /** Starts the transaction with the change of the role (already with UUIDs) and remembers the UUIDs of all elements. */
         @Override
         public void startedChangePropagation(VitruviusChange<Uuid> change) {
             transaction = new ArrayList<>(change.copy().getEChanges());
+            roleChange = new ArrayList<>(transaction);
             uuidsBefore = uuidsOfAllElements(vsum);
         }
 
@@ -126,6 +229,7 @@ public final class TransactionManagerIntegration {
                 }
             }
             transactions.add(transaction);
+            roleChanges.add(roleChange);
         }
     }
 
@@ -154,9 +258,36 @@ public final class TransactionManagerIntegration {
      */
     public static ReplayResult applyWithTransactionManager(Path vsumFolder, boolean parallel, TransactionRecording a, TransactionRecording b)
             throws Exception {
+        return apply(vsumFolder, parallel, Protocol.C2PL, a, b);
+    }
+
+    /**
+     * Like {@link #applyWithTransactionManager}, but with the {@link S2PLScheduler}: only the change of the role of every
+     * transaction is submitted, and the reactions of the target VSUM propagate it, so the positions of the changes of the reactions are
+     * computed on the current state. The dialogs of the reactions are answered as in the recordings (see
+     * {@link RecordingScenarioTest#answerAs}), the notifications and correspondences are produced, and all postconditions of the
+     * scenarios ({@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#POSTCONDITIONS}) are checked. The
+     * VSUM copies are vsumFolder/s2pl-sequential-A-B and vsumFolder/s2pl-parallel.
+     *
+     * @param vsumFolder the folder for the VSUM copies, e.g. a JUnit {@code @TempDir}
+     * @param parallel   whether the transactions of a and b run in two threads
+     * @param a          the first recording, e.g. of R1
+     * @param b          the second recording, e.g. of R7
+     */
+    public static ReplayResult applyWithS2PL(Path vsumFolder, boolean parallel, TransactionRecording a, TransactionRecording b)
+            throws Exception {
+        return apply(vsumFolder, parallel, Protocol.S2PL, a, b);
+    }
+
+    private static ReplayResult apply(Path vsumFolder, boolean parallel, Protocol protocol, TransactionRecording a, TransactionRecording b)
+            throws Exception {
+        boolean s2pl = protocol == Protocol.S2PL;
         // the order is part of the name, so that an application in the other order (b, then a) gets its own copy
-        String mode = parallel ? "tm-parallel" : "tm-sequential-" + a.name() + "-" + b.name();
+        String mode = (s2pl ? "s2pl-" : "tm-") + (parallel ? "parallel" : "sequential-" + a.name() + "-" + b.name());
         RecordingScenarioTest target = ScenarioRunner.openInitialState(vsumFolder, mode);
+        if (s2pl) {
+            target.answerAs(List.of(a.scenario(), b.scenario()));
+        }
         Map<TransactionRecording, Map<Uuid, EObject>> createdElements = Map.of(a, new HashMap<>(), b, new HashMap<>());
 
         List<List<TransactionRecording>> rounds = new ArrayList<>();
@@ -174,14 +305,25 @@ public final class TransactionManagerIntegration {
             }
         }
 
+        // S2PL: the UUIDs the scheduler assigned to the elements a transaction creates, see rememberTargetUuids
+        Map<TransactionState<EObject>, List<Uuid>> targetUuids = new ConcurrentHashMap<>();
+        ThreadLocal<TransactionState<EObject>> running = new ThreadLocal<>();
+        if (s2pl) {
+            target.vsum.addChangePropagationListener(rememberTargetUuids(running, targetUuids));
+        }
         // written by the scheduler threads (aborts) and the main thread
         List<RecordedChangeReplayResult> failures = new CopyOnWriteArrayList<>();
+        AbortCauseCollector abortCauses = new AbortCauseCollector();
+        abortCauses.attach();
         Map<TransactionRecording, Integer> next = new HashMap<>(Map.of(a, 0, b, 0));
         long start = System.nanoTime();
         for (List<TransactionRecording> round : rounds) {
-            C2PLScheduler scheduler = new C2PLScheduler(target.vsum, parallel ? 2 : 1);
+            Scheduler<EObject> scheduler = s2pl
+                    ? new S2PLScheduler(target.vsum, parallel ? 2 : 1, new ReactionFootprintLockComputer(target.vsum))
+                    : new C2PLScheduler(target.vsum, parallel ? 2 : 1);
             Map<TransactionState<EObject>, String> labels = new ConcurrentHashMap<>();
             Map<TransactionState<EObject>, RecordedChange> changes = new ConcurrentHashMap<>();
+            Map<TransactionState<EObject>, CreatedByTransaction> createdByTransaction = new HashMap<>();
             AtomicReference<String> admitting = new AtomicReference<>();
             AtomicReference<RecordedChange> admittingChange = new AtomicReference<>();
             scheduler.addListener(new SchedulingEventObserver<>() {
@@ -200,6 +342,18 @@ public final class TransactionManagerIntegration {
                     log(mode, labels.get(blocked) + " BLOCKED by " + blocking.stream().map(labels::get).collect(Collectors.toList()));
                 }
 
+                /** The scheduler thread that runs the transaction also assigns its UUIDs and propagates it: see rememberTargetUuids. */
+                @Override
+                public void observeRunning(TransactionState<EObject> transaction) {
+                    running.set(transaction);
+                }
+
+                /** Logs e.g. "R1 change 2/3 restarted" (S2PL: chosen as deadlock victim, the propagation is reverted and repeated). */
+                @Override
+                public void observeMarkAsDeadlockVictim(TransactionState<EObject> victim) {
+                    log(mode, labels.get(victim) + " chosen as DEADLOCK victim, restarted");
+                }
+
                 /** Logs e.g. "R1 change 2/3 committed". */
                 @Override
                 public void observeCommit(TransactionState<EObject> transaction) {
@@ -211,8 +365,9 @@ public final class TransactionManagerIntegration {
                 public void observeAbort(TransactionState<EObject> transaction) {
                     log(mode, labels.get(transaction) + " ABORTED (rolled back)");
                     if (changes.containsKey(transaction)) {
-                        failures.add(new RecordedChangeReplayResult(changes.get(transaction),
-                                new IllegalStateException(labels.get(transaction) + " aborted (rolled back)")));
+                        Throwable cause = abortCauses.causeOf(transaction);
+                        failures.add(new RecordedChangeReplayResult(changes.get(transaction), new IllegalStateException(
+                                labels.get(transaction) + " aborted (rolled back)" + (cause == null ? "" : ": " + cause.getMessage()), cause)));
                     }
                 }
             });
@@ -225,11 +380,16 @@ public final class TransactionManagerIntegration {
                 String label = recording.name() + " change " + (index + 1) + "/" + recording.transactions().size();
                 RecordedChange change = index < recording.scenario().changes().size() ? recording.scenario().changes().get(index) : null;
                 try {
-                    VitruviusChange<EObject> transaction = resolve(recording.transactions().get(index), createdElements.get(recording), target.vsum);
+                    VitruviusChange<EObject> transaction = resolve((s2pl ? recording.roleChanges() : recording.transactions()).get(index),
+                            createdElements.get(recording), target.vsum);
                     admitting.set(label);
                     admittingChange.set(change);
                     log(mode, label + " admitted (" + transaction.getEChanges().size() + " atomic changes)");
-                    scheduler.admitTransaction(transaction);
+                    TransactionState<EObject> admitted = scheduler.admitTransaction(transaction);
+                    if (s2pl) {
+                        createdByTransaction.put(admitted, new CreatedByTransaction(createdElements.get(recording),
+                                createdElementsOf((s2pl ? recording.roleChanges() : recording.transactions()).get(index))));
+                    }
                 } catch (RuntimeException e) {
                     log(mode, label + " FAILED to resolve: " + e);
                     if (change != null) {
@@ -238,15 +398,19 @@ public final class TransactionManagerIntegration {
                 }
             }
             scheduler.waitForApplicationOfRunningTransactions();
+            if (s2pl) {
+                replaceByElementsInModel(createdByTransaction, targetUuids, target.vsum.getUuidResolver());
+            }
         }
         long millis = millisSince(start);
+        abortCauses.detach();
 
         logState(mode, target);
         // what holds after each scenario: checked before the VSUM is disposed (they read the models through views)
         List<PostconditionFailure> postconditionFailures = new ArrayList<>();
         for (TransactionRecording recording : List.of(a, b)) {
             try {
-                STATE_POSTCONDITIONS.get(recording.name()).accept(target);
+                (s2pl ? POSTCONDITIONS : STATE_POSTCONDITIONS).get(recording.name()).accept(target);
             } catch (AssertionError | RuntimeException e) {
                 log(mode + " " + recording.name(), "postconditions FAILED: " + e);
                 postconditionFailures.add(new PostconditionFailure(recording.name(), e));
@@ -254,6 +418,77 @@ public final class TransactionManagerIntegration {
         }
         target.vsum.dispose();
         return new ReplayResult(millis, failures, postconditionFailures);
+    }
+
+    /**
+     * The elements a transaction of a scenario creates, for the S2PL scheduler: the objects {@link #resolve} created for them
+     * ({@code objects}, shared by all transactions of the scenario, by the UUID of the recording) and the UUIDs of the recording in
+     * the order of the creating changes.
+     */
+    private record CreatedByTransaction(Map<Uuid, EObject> objects, List<Uuid> recordedUuids) {
+    }
+
+    /** The UUIDs (of the recording) of the elements the changes create, in order. */
+    private static List<Uuid> createdElementsOf(List<EChange<Uuid>> changes) {
+        List<Uuid> created = new ArrayList<>();
+        for (EChange<Uuid> change : changes) {
+            if (change instanceof CreateEObject<Uuid> create) {
+                created.add(create.getAffectedElement());
+            }
+        }
+        return created;
+    }
+
+    /**
+     * A listener for the target VSUM that remembers the UUIDs of the elements a transaction creates in the S2PL scheduler. The
+     * scheduler thread that runs a transaction first calls {@code observeRunning}, which sets {@code running}, then assigns new
+     * UUIDs to the objects resolved for the created elements and propagates the change. The propagator creates a <em>new</em>
+     * object for every created element ({@code AtomicEChangeUuidResolver}) and registers it under that UUID, so the resolved
+     * object never enters the model. The listener is called on the same thread at the start of the propagation with the change
+     * that has these UUIDs, so they are stored for the running transaction; after a restart (deadlock victim) the later ones
+     * replace them.
+     */
+    private static ChangePropagationListener rememberTargetUuids(ThreadLocal<TransactionState<EObject>> running,
+            Map<TransactionState<EObject>, List<Uuid>> targetUuids) {
+        return new ChangePropagationListener() {
+            @Override
+            public void startedChangePropagation(VitruviusChange<Uuid> change) {
+                TransactionState<EObject> transaction = running.get();
+                if (transaction != null) {
+                    targetUuids.put(transaction, createdElementsOf(new ArrayList<>(change.getEChanges())));
+                }
+            }
+
+            @Override
+            public void finishedChangePropagation(Iterable<PropagatedChange> propagated) {
+                // nothing to do
+            }
+        };
+    }
+
+    /**
+     * Replaces the objects {@link #resolve} created for the elements of a scenario by the elements in the model of the target VSUM,
+     * for the transactions of the round that created elements: the n-th created element of the transaction has the UUID of the
+     * recording {@code recordedUuids.get(n)} and the UUID {@code targetUuids.get(transaction).get(n)} in the target VSUM. Later
+     * transactions of the scenario then refer to the element in the model (an aborted transaction has not created anything).
+     *
+     * @param createdByTransaction the transactions of the round and the elements they create
+     * @param targetUuids          the UUIDs the scheduler assigned to the created elements, see {@link #rememberTargetUuids}
+     * @param resolver             the UUID resolver of the target VSUM
+     */
+    private static void replaceByElementsInModel(Map<TransactionState<EObject>, CreatedByTransaction> createdByTransaction,
+            Map<TransactionState<EObject>, List<Uuid>> targetUuids, UuidResolver resolver) {
+        createdByTransaction.forEach((transaction, created) -> {
+            List<Uuid> target = targetUuids.get(transaction);
+            if (target == null || target.size() != created.recordedUuids().size()) {
+                return;
+            }
+            for (int i = 0; i < target.size(); i++) {
+                if (resolver.hasEObject(target.get(i))) {
+                    created.objects().put(created.recordedUuids().get(i), resolver.getEObject(target.get(i)));
+                }
+            }
+        });
     }
 
     /**

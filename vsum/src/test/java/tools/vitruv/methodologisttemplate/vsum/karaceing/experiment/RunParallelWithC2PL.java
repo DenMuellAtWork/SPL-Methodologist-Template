@@ -20,14 +20,16 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionM
  * orders) and once with two threads, to compare the times, the failed changes and the postconditions of the scenarios. See
  * {@link TransactionManagerIntegration} and {@link RunParallel}, which does the same without transaction manager.
  *
- * <p>No reactions run when the transaction manager applies the transactions, so only the state postconditions of the
- * scenarios are checked (values and elements of the models), not the ones that depend on the reactions (notifications,
- * correspondences); see {@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#STATE_POSTCONDITIONS}.
+ * <p>The tests use the conservative two-phase locking protocol (C2PL), which applies the recorded changes of the reactions as
+ * they are. No reactions run, so only the state postconditions of the scenarios are checked (values and elements of the models),
+ * not the ones that depend on the reactions (notifications, correspondences); see
+ * {@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#STATE_POSTCONDITIONS}. The strict two-phase locking
+ * protocol, which propagates the changes of the roles through the reactions, is used in {@link RunParallelWithS2PL}.
  *
  * Run with
- * ./mvnw -o -pl vsum -am test -Dtest=RunParallelWithTransactionManager -Dsurefire.failIfNoSpecifiedTests=false
+ * ./mvnw -o -pl vsum -am test -Dtest=RunParallelWithC2PL -Dsurefire.failIfNoSpecifiedTests=false
  */
-public class RunParallelWithTransactionManager {
+public class RunParallelWithC2PL {
 
     /** R1 (vented brake disc) and R7 (wear tracking): both change FrontBrakeDisk of the brake specification. */
     @Test

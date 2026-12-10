@@ -1,0 +1,78 @@
+package tools.vitruv.methodologisttemplate.vsum.karaceing.experiment;
+
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ConflictDetection.printConflicts;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RunParallel.evaluate;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.applyWithS2PL;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.record;
+
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunner.ReplayResult;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.TransactionRecording;
+
+/**
+ * Records two report scenarios, prints which changes conflict (change the same existing element), and applies the changes of
+ * their roles as transactions with the Transaction Manager and its strict two-phase locking protocol (S2PL) on a fresh copy of
+ * the initial state, once with one thread (in both orders) and once with two threads, to compare the times, the failed changes
+ * and the postconditions of the scenarios. See {@link TransactionManagerIntegration}, {@link RunParallelWithC2PL}
+ * (conservative protocol, C2PL) and {@link RunParallel} (without transaction manager).
+ *
+ * <p>The S2PL scheduler propagates every change of a role through the reactions of the VSUM, locking each propagation step. The
+ * reactions run on the current state, so the positions in lists of the changes they make are valid (the C2PL scheduler applies
+ * the recorded changes of the reactions with the positions of the recording VSUM), and the notifications and correspondences
+ * are produced: all postconditions of the scenarios are checked, see
+ * {@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#POSTCONDITIONS}.
+ *
+ * Run with
+ * ./mvnw -o -pl vsum -am test -Dtest=RunParallelWithS2PL -Dsurefire.failIfNoSpecifiedTests=false
+ */
+public class RunParallelWithS2PL {
+
+    /** R1 (vented brake disc) and R7 (wear tracking): both change FrontBrakeDisk of the brake specification. */
+    @Test
+    void r1AndR7(@TempDir Path vsumFolder) throws Exception {
+        run(vsumFolder, "R1", "R7", false);
+    }
+
+    /** R2 (two-piece caliper) and R3 (piston supplier change): both concern the front brake caliper. */
+    @Test
+    void r2AndR3(@TempDir Path vsumFolder) throws Exception {
+        run(vsumFolder, "R2", "R3", false);
+    }
+
+    /**
+     * R6 (ABS and brake over-travel switch) and R9 (over-travel sensor): both add sensors to the brake sensors. Repeated,
+     * because the parallel application is not deterministic (see {@link RunParallel#r6AndR9}). The R6/R9 pair has
+     * conflicts, so nothing is asserted.
+     */
+    @RepeatedTest(10)
+    void r6AndR9(@TempDir Path vsumFolder) throws Exception {
+        run(vsumFolder, "R6", "R9", false);
+    }
+
+    /**
+     * Records both scenarios, prints their conflicts, applies the changes of their roles with the S2PL scheduler once one after the
+     * other (in both orders) and once in parallel, and reports and asserts the result like {@link RunParallel#evaluate}. Example:
+     * {@code run(vsumFolder, "R1", "R7", false)} prints the reports of R1 and R7, their conflicts and e.g. "Time R1 || R7 with S2PL:
+     * sequential 900 ms, parallel 600 ms, saved 300 ms (33 %)".
+     *
+     * @param vsumFolder the folder for the VSUM copies (one per scenario and run)
+     * @param nameA      the first scenario, e.g. "R1"
+     * @param nameB      the second scenario, e.g. "R7"
+     * @param mayFail    whether the sequential applications may fail even without a reported conflict (a known failure): reported,
+     *                   but not asserted
+     */
+    private static void run(Path vsumFolder, String nameA, String nameB, boolean mayFail) throws Exception {
+        TransactionRecording a = record(vsumFolder, nameA);
+        TransactionRecording b = record(vsumFolder, nameB);
+        boolean conflicts = printConflicts(a.scenario(), b.scenario());
+        ReplayResult sequential = applyWithS2PL(vsumFolder, false, a, b);
+        ReplayResult reversed = applyWithS2PL(vsumFolder, false, b, a);
+        ReplayResult parallel = applyWithS2PL(vsumFolder, true, a, b);
+        evaluate(nameA + " || " + nameB + " with S2PL", nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
+    }
+}
