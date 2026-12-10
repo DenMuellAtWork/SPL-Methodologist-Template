@@ -8,7 +8,7 @@ import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RunPa
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.RepeatedTest;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.io.TempDir;
 
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunner.ReplayResult;
@@ -21,7 +21,9 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionM
  * {@link TransactionManagerIntegration} and {@link RunParallel}, which does the same without transaction manager.
  *
  * <p>The tests use the conservative two-phase locking protocol (C2PL), which applies the recorded changes of the reactions as
- * they are. No reactions run, so only the state postconditions of the scenarios are checked (values and elements of the models),
+ * they are. In the parallel application every scenario is a chain: the commit (or abort) of a change submits the next change of
+ * the same scenario, and the two chains do not wait for each other; only the locks of the scheduler order their transactions.
+ * The results are written as CSV files ({@link ResultCsv}), as in {@link RunParallelWithS2PL}, with the prefix "c2pl-". No reactions run, so only the state postconditions of the scenarios are checked (values and elements of the models),
  * not the ones that depend on the reactions (notifications, correspondences); see
  * {@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#STATE_POSTCONDITIONS}. The strict two-phase locking
  * protocol, which propagates the changes of the roles through the reactions, is used in {@link RunParallelWithS2PL}.
@@ -32,15 +34,15 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionM
 public class RunParallelWithC2PL {
 
     /** R1 (vented brake disc) and R7 (wear tracking): both change FrontBrakeDisk of the brake specification. */
-    @Test
-    void r1AndR7(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R1", "R7", false);
+    @RepeatedTest(10)
+    void r1AndR7(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
+        run(vsumFolder, "R1", "R7", false, repetition.getCurrentRepetition());
     }
 
     /** R2 (two-piece caliper) and R3 (piston supplier change): both concern the front brake caliper. */
-    @Test
-    void r2AndR3(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R2", "R3", false);
+    @RepeatedTest(10)
+    void r2AndR3(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
+        run(vsumFolder, "R2", "R3", false, repetition.getCurrentRepetition());
     }
 
     /**
@@ -49,8 +51,8 @@ public class RunParallelWithC2PL {
      * conflicts, so nothing is asserted.
      */
     @RepeatedTest(10)
-    void r6AndR9(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R6", "R9", false);
+    void r6AndR9(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
+        run(vsumFolder, "R6", "R9", false, repetition.getCurrentRepetition());
     }
 
     /**
@@ -64,14 +66,23 @@ public class RunParallelWithC2PL {
      * @param nameB      the second scenario, e.g. "R7"
      * @param mayFail    whether the sequential applications may fail even without a reported conflict (a known failure): reported,
      *                   but not asserted
+     * @param run        the repetition of the test; the rows of the CSV files get it as {@code run}
      */
-    private static void run(Path vsumFolder, String nameA, String nameB, boolean mayFail) throws Exception {
+    private static void run(Path vsumFolder, String nameA, String nameB, boolean mayFail, int run) throws Exception {
         TransactionRecording a = record(vsumFolder, nameA);
         TransactionRecording b = record(vsumFolder, nameB);
         boolean conflicts = printConflicts(a.scenario(), b.scenario());
         ReplayResult sequential = applyWithTransactionManager(vsumFolder, false, a, b);
         ReplayResult reversed = applyWithTransactionManager(vsumFolder, false, b, a);
         ReplayResult parallel = applyWithTransactionManager(vsumFolder, true, a, b);
+        // the results as CSV files (see ResultCsv), before the assertions of evaluate can fail the test
+        String name = "c2pl-" + nameA + "-" + nameB;
+        ResultCsv.write(name + "-sequential-" + nameA + "-" + nameB, run, sequential, a, b);
+        ResultCsv.write(name + "-sequential-" + nameB + "-" + nameA, run, reversed, b, a);
+        ResultCsv.write(name + "-parallel", run, parallel, a, b);
+        ResultCsv.writeFailures(name + "-sequential-" + nameA + "-" + nameB, run, sequential, a, b);
+        ResultCsv.writeFailures(name + "-sequential-" + nameB + "-" + nameA, run, reversed, b, a);
+        ResultCsv.writeFailures(name + "-parallel", run, parallel, a, b);
         evaluate(nameA + " || " + nameB + " with transaction manager", nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
     }
 }

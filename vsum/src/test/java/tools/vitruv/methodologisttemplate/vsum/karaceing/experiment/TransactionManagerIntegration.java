@@ -16,16 +16,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-import org.apache.logging.log4j.Level;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.core.LogEvent;
-import org.apache.logging.log4j.core.LoggerContext;
-import org.apache.logging.log4j.core.appender.AbstractAppender;
-import org.apache.logging.log4j.core.config.Property;
-import org.apache.logging.log4j.core.config.Configurator;
-import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 
@@ -45,10 +38,8 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunn
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.TransactionState;
 import tools.vitruv.transactions.management.locking.C2PLScheduler;
-import tools.vitruv.transactions.management.locking.C2PLThread;
 import tools.vitruv.transactions.management.locking.ReactionFootprintLockComputer;
 import tools.vitruv.transactions.management.locking.S2PLScheduler;
-import tools.vitruv.transactions.management.locking.S2PLThread;
 import tools.vitruv.transactions.management.scheduling.Scheduler;
 import tools.vitruv.transactions.management.scheduling.SchedulingEventObserver;
 
@@ -83,65 +74,6 @@ public final class TransactionManagerIntegration {
         C2PL,
         /** Strict two-phase locking: propagates the change of the role through the reactions. */
         S2PL
-    }
-
-    /**
-     * Collects why transactions were aborted. The Transaction Manager only tells its observers that a transaction is aborted;
-     * the cause is in the WARN message of its executor thread: {@link C2PLThread} ("Failed to apply transaction {} due to {}, rolling
-     * back") and {@link S2PLThread} ("Propagation of {} failed, aborting it", with the exception; or "Propagation of {} ended with {}
-     * ..."). The first parameter is the transaction. The default level of log4j hides the warnings, so the collector sets the level
-     * of these loggers to WARN; it does not pass them on to the console.
-     */
-    private static final class AbortCauseCollector extends AbstractAppender {
-        /** The loggers of the executor threads. */
-        private static final List<String> LOGGERS = List.of(C2PLThread.class.getName(), S2PLThread.class.getName());
-        /** The cause of the abort of each transaction. */
-        private final Map<TransactionState<EObject>, Throwable> causes = new ConcurrentHashMap<>();
-
-        AbortCauseCollector() {
-            super("AbortCauseCollector", null, null, true, Property.EMPTY_ARRAY);
-        }
-
-        @SuppressWarnings("unchecked")
-        @Override
-        public void append(LogEvent event) {
-            Object[] parameters = event.getMessage().getParameters();
-            if (LOGGERS.contains(event.getLoggerName()) && parameters != null && parameters.length >= 1
-                    && parameters[0] instanceof TransactionState<?> transaction) {
-                Throwable cause = event.getThrown() != null ? event.getThrown()
-                        : parameters.length >= 2 && parameters[1] instanceof Throwable thrown ? thrown
-                        : new IllegalStateException(event.getMessage().getFormattedMessage());
-                causes.put((TransactionState<EObject>) transaction, cause);
-            }
-        }
-
-        /** The cause of the abort of the transaction, or null if it is unknown. */
-        Throwable causeOf(TransactionState<EObject> transaction) {
-            return causes.get(transaction);
-        }
-
-        /** Starts collecting the WARN messages of the executor threads. */
-        void attach() {
-            start();
-            LoggerContext context = (LoggerContext) LogManager.getContext(false);
-            for (String logger : LOGGERS) {
-                Configurator.setLevel(logger, Level.WARN);
-                LoggerConfig config = context.getConfiguration().getLoggerConfig(logger);
-                config.setAdditive(false);
-                config.addAppender(this, Level.WARN, null);
-            }
-        }
-
-        /** Stops collecting. */
-        void detach() {
-            LoggerContext context = (LoggerContext) LogManager.getContext(false);
-            for (String logger : LOGGERS) {
-                LoggerConfig config = context.getConfiguration().getLoggerConfig(logger);
-                config.removeAppender(getName());
-                config.setAdditive(true);
-            }
-            stop();
-        }
     }
 
     /**
@@ -238,8 +170,8 @@ public final class TransactionManagerIntegration {
     /**
      * Applies the transactions of both recordings with the {@link C2PLScheduler} on a fresh copy of the initial state in
      * vsumFolder/tm-sequential-A-B (one thread: a, then b; e.g. tm-sequential-R1-R7) or vsumFolder/tm-parallel (two threads).
-     * The transactions are admitted in rounds - round i holds the i-th transaction of each scenario - so that the
-     * transactions of one scenario stay in their order. Logs admissions, blocks, commits and aborts, prints the resulting
+     * Every transaction is submitted after the commit (or abort) of the one before it in its scenario; in parallel, the two
+     * scenarios are chains that do not wait for each other, see {@code runChains}. Logs admissions, blocks, commits and aborts, prints the resulting
      * state, checks the state postconditions of both scenarios ({@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#STATE_POSTCONDITIONS})
      * on it and returns the time in ms, the failed changes and the violated postconditions. A change fails if it cannot be
      * resolved or admitted (the exception is recorded) or if its transaction is aborted (recorded as IllegalStateException).
@@ -267,7 +199,9 @@ public final class TransactionManagerIntegration {
      * computed on the current state. The dialogs of the reactions are answered as in the recordings (see
      * {@link RecordingScenarioTest#answerAs}), the notifications and correspondences are produced, and all postconditions of the
      * scenarios ({@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#POSTCONDITIONS}) are checked. The
-     * VSUM copies are vsumFolder/s2pl-sequential-A-B and vsumFolder/s2pl-parallel.
+     * VSUM copies are vsumFolder/s2pl-sequential-A-B and vsumFolder/s2pl-parallel. In parallel, every scenario is a chain: the commit
+     * (or abort) of a change submits the next change of the same scenario ({@link ChainedS2PLScheduler}), the chains do not wait for
+     * each other. Sequentially, a, then b (each change after the commit of the one before).
      *
      * @param vsumFolder the folder for the VSUM copies, e.g. a JUnit {@code @TempDir}
      * @param parallel   whether the transactions of a and b run in two threads
@@ -290,18 +224,13 @@ public final class TransactionManagerIntegration {
         }
         Map<TransactionRecording, Map<Uuid, EObject>> createdElements = Map.of(a, new HashMap<>(), b, new HashMap<>());
 
+        // sequential: one round per transaction, first all of a, then all of b; parallel: two chains, see runChains
         List<List<TransactionRecording>> rounds = new ArrayList<>();
-        int roundCount = Math.max(a.transactions().size(), b.transactions().size());
-        for (int i = 0; i < roundCount; i++) {
-            if (parallel) {
-                rounds.add(List.of(a, b));
-            } else {
-                rounds.add(List.of(a));
-            }
-        }
         if (!parallel) {
-            for (int i = 0; i < roundCount; i++) {
-                rounds.add(List.of(b));
+            for (TransactionRecording recording : List.of(a, b)) {
+                for (int i = 0; i < recording.transactions().size(); i++) {
+                    rounds.add(List.of(recording));
+                }
             }
         }
 
@@ -313,64 +242,18 @@ public final class TransactionManagerIntegration {
         }
         // written by the scheduler threads (aborts) and the main thread
         List<RecordedChangeReplayResult> failures = new CopyOnWriteArrayList<>();
-        AbortCauseCollector abortCauses = new AbortCauseCollector();
-        abortCauses.attach();
         Map<TransactionRecording, Integer> next = new HashMap<>(Map.of(a, 0, b, 0));
         long start = System.nanoTime();
+        if (parallel) {
+            runChains(mode, target, s2pl, a, b, createdElements, targetUuids, running, failures);
+        }
         for (List<TransactionRecording> round : rounds) {
             Scheduler<EObject> scheduler = s2pl
-                    ? new S2PLScheduler(target.vsum, parallel ? 2 : 1, new ReactionFootprintLockComputer(target.vsum))
-                    : new C2PLScheduler(target.vsum, parallel ? 2 : 1);
-            Map<TransactionState<EObject>, String> labels = new ConcurrentHashMap<>();
-            Map<TransactionState<EObject>, RecordedChange> changes = new ConcurrentHashMap<>();
+                    ? new S2PLScheduler(target.vsum, 1, new ReactionFootprintLockComputer(target.vsum))
+                    : new C2PLScheduler(target.vsum, 1);
             Map<TransactionState<EObject>, CreatedByTransaction> createdByTransaction = new HashMap<>();
-            AtomicReference<String> admitting = new AtomicReference<>();
-            AtomicReference<RecordedChange> admittingChange = new AtomicReference<>();
-            scheduler.addListener(new SchedulingEventObserver<>() {
-                /** Names the admitted transaction, e.g. "R1 change 2/3", for the following log lines. */
-                @Override
-                public void observeAdmission(TransactionState<EObject> transaction) {
-                    labels.put(transaction, admitting.get());
-                    if (admittingChange.get() != null) {
-                        changes.put(transaction, admittingChange.get());
-                    }
-                }
-
-                /** Logs e.g. "R7 change 1/2 BLOCKED by [R1 change 2/3]". */
-                @Override
-                public void observeBlockOf(TransactionState<EObject> blocked, java.util.Collection<TransactionState<EObject>> blocking) {
-                    log(mode, labels.get(blocked) + " BLOCKED by " + blocking.stream().map(labels::get).collect(Collectors.toList()));
-                }
-
-                /** The scheduler thread that runs the transaction also assigns its UUIDs and propagates it: see rememberTargetUuids. */
-                @Override
-                public void observeRunning(TransactionState<EObject> transaction) {
-                    running.set(transaction);
-                }
-
-                /** Logs e.g. "R1 change 2/3 restarted" (S2PL: chosen as deadlock victim, the propagation is reverted and repeated). */
-                @Override
-                public void observeMarkAsDeadlockVictim(TransactionState<EObject> victim) {
-                    log(mode, labels.get(victim) + " chosen as DEADLOCK victim, restarted");
-                }
-
-                /** Logs e.g. "R1 change 2/3 committed". */
-                @Override
-                public void observeCommit(TransactionState<EObject> transaction) {
-                    log(mode, labels.get(transaction) + " committed");
-                }
-
-                /** Logs e.g. "R7 change 1/2 ABORTED (rolled back)". */
-                @Override
-                public void observeAbort(TransactionState<EObject> transaction) {
-                    log(mode, labels.get(transaction) + " ABORTED (rolled back)");
-                    if (changes.containsKey(transaction)) {
-                        Throwable cause = abortCauses.causeOf(transaction);
-                        failures.add(new RecordedChangeReplayResult(changes.get(transaction), new IllegalStateException(
-                                labels.get(transaction) + " aborted (rolled back)" + (cause == null ? "" : ": " + cause.getMessage()), cause)));
-                    }
-                }
-            });
+            LoggingObserver observer = new LoggingObserver(mode, running, failures);
+            scheduler.addListener(observer);
             for (TransactionRecording recording : round) {
                 int index = next.get(recording);
                 if (index >= recording.transactions().size()) {
@@ -382,8 +265,8 @@ public final class TransactionManagerIntegration {
                 try {
                     VitruviusChange<EObject> transaction = resolve((s2pl ? recording.roleChanges() : recording.transactions()).get(index),
                             createdElements.get(recording), target.vsum);
-                    admitting.set(label);
-                    admittingChange.set(change);
+                    observer.admitting.set(label);
+                    observer.admittingChange.set(change);
                     log(mode, label + " admitted (" + transaction.getEChanges().size() + " atomic changes)");
                     TransactionState<EObject> admitted = scheduler.admitTransaction(transaction);
                     if (s2pl) {
@@ -403,7 +286,6 @@ public final class TransactionManagerIntegration {
             }
         }
         long millis = millisSince(start);
-        abortCauses.detach();
 
         logState(mode, target);
         // what holds after each scenario: checked before the VSUM is disposed (they read the models through views)
@@ -418,6 +300,203 @@ public final class TransactionManagerIntegration {
         }
         target.vsum.dispose();
         return new ReplayResult(millis, failures, postconditionFailures);
+    }
+
+    /** A scheduler that can admit transactions from its observers (see {@link ChainedS2PLScheduler}). */
+    private interface ChainScheduler extends Scheduler<EObject> {
+        /**
+         * Admits and starts a transaction like {@code admitTransaction}, but without the monitor of the scheduler and without
+         * reporting the admission to the observers.
+         *
+         * @param change      the change of the transaction
+         * @param beforeStart called with the transaction before it starts to run, e.g. to name it for the log
+         */
+        TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart);
+    }
+
+    /** The same for the C2PL scheduler. */
+    private static final class ChainedC2PLScheduler extends C2PLScheduler implements ChainScheduler {
+        /** Admissions are serialised among themselves (not with the wait loop). */
+        private final Object admissionLock = new Object();
+
+        ChainedC2PLScheduler(InternalVirtualModel vsum, int maximumConcurrentNumberOfThreads) {
+            super(vsum, maximumConcurrentNumberOfThreads);
+        }
+
+        @Override
+        public TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart) {
+            synchronized (admissionLock) {
+                var transaction = lockManager.submitTransaction(change);
+                beforeStart.accept(transaction);
+                submittedTasksCounter.incrementAndGet();
+                startExecutionOf(createNewExecutorThread(transaction));
+                return transaction;
+            }
+        }
+    }
+
+    /**
+     * An S2PL scheduler that admits transactions from its observers. {@code admitTransaction} and
+     * {@code waitForApplicationOfRunningTransactions} are both synchronized on the scheduler, and the wait loop holds the monitor
+     * until all transactions are done, so an observer (running on a scheduler thread, before the result of the transaction reaches
+     * the wait loop) cannot call {@code admitTransaction}. {@link #admitConcurrently} does what it does without the monitor. The
+     * counter of the running transactions still includes the transaction that is finishing, so the wait loop of the scheduler does
+     * not end before the transaction admitted by its observer is done, and it restarts blocked transactions as usual.
+     */
+    private static final class ChainedS2PLScheduler extends S2PLScheduler implements ChainScheduler {
+        /** Admissions are serialised among themselves (not with the wait loop). */
+        private final Object admissionLock = new Object();
+
+        ChainedS2PLScheduler(InternalVirtualModel vsum, int maximumConcurrentNumberOfThreads, ReactionFootprintLockComputer locks) {
+            super(vsum, maximumConcurrentNumberOfThreads, locks);
+        }
+
+        @Override
+        public TransactionState<EObject> admitConcurrently(VitruviusChange<EObject> change, Consumer<TransactionState<EObject>> beforeStart) {
+            synchronized (admissionLock) {
+                var transaction = lockManager.submitTransaction(change);
+                beforeStart.accept(transaction);
+                submittedTasksCounter.incrementAndGet();
+                startExecutionOf(createNewExecutorThread(transaction));
+                return transaction;
+            }
+        }
+    }
+
+    /** Logs the events of the scheduler, names the transactions, records the aborts and calls {@code onFinished} for commits and aborts. */
+    private static final class LoggingObserver implements SchedulingEventObserver<EObject> {
+        private final String mode;
+        private final ThreadLocal<TransactionState<EObject>> running;
+        private final List<RecordedChangeReplayResult> failures;
+        /** "R1 change 2/3" of each transaction. */
+        final Map<TransactionState<EObject>, String> labels = new ConcurrentHashMap<>();
+        /** The recorded change of each transaction. */
+        final Map<TransactionState<EObject>, RecordedChange> changes = new ConcurrentHashMap<>();
+        /** The label and change of the transaction being admitted by {@code admitTransaction} (admitted by one thread). */
+        final AtomicReference<String> admitting = new AtomicReference<>();
+        final AtomicReference<RecordedChange> admittingChange = new AtomicReference<>();
+        /** Called with a transaction that committed or aborted, on the thread that ran it. */
+        volatile Consumer<TransactionState<EObject>> onFinished = transaction -> { };
+
+        LoggingObserver(String mode, ThreadLocal<TransactionState<EObject>> running, List<RecordedChangeReplayResult> failures) {
+            this.mode = mode;
+            this.running = running;
+            this.failures = failures;
+        }
+
+        /** Names the admitted transaction, e.g. "R1 change 2/3", for the following log lines. */
+        @Override
+        public void observeAdmission(TransactionState<EObject> transaction) {
+            labels.put(transaction, admitting.get());
+            if (admittingChange.get() != null) {
+                changes.put(transaction, admittingChange.get());
+            }
+        }
+
+        /** Logs e.g. "R7 change 1/2 BLOCKED by [R1 change 2/3]". */
+        @Override
+        public void observeBlockOf(TransactionState<EObject> blocked, java.util.Collection<TransactionState<EObject>> blocking) {
+            log(mode, labels.get(blocked) + " BLOCKED by " + blocking.stream().map(labels::get).collect(Collectors.toList()));
+        }
+
+        /** The scheduler thread that runs the transaction also assigns its UUIDs and propagates it: see rememberTargetUuids. */
+        @Override
+        public void observeRunning(TransactionState<EObject> transaction) {
+            running.set(transaction);
+        }
+
+        /** Logs e.g. "R1 change 2/3 restarted" (S2PL: chosen as deadlock victim, the propagation is reverted and repeated). */
+        @Override
+        public void observeMarkAsDeadlockVictim(TransactionState<EObject> victim) {
+            log(mode, labels.get(victim) + " chosen as DEADLOCK victim, restarted");
+        }
+
+        /** Logs e.g. "R1 change 2/3 committed". */
+        @Override
+        public void observeCommit(TransactionState<EObject> transaction) {
+            log(mode, labels.get(transaction) + " committed");
+            onFinished.accept(transaction);
+        }
+
+        /** Logs e.g. "R7 change 1/2 ABORTED (rolled back)" and records the change as failed, with the cause the scheduler reports (may be null). */
+        @Override
+        public void observeAbort(TransactionState<EObject> transaction, Throwable cause) {
+            log(mode, labels.get(transaction) + " ABORTED (rolled back)");
+            if (changes.containsKey(transaction)) {
+                failures.add(new RecordedChangeReplayResult(changes.get(transaction), new IllegalStateException(
+                        labels.get(transaction) + " aborted (rolled back)" + (cause == null ? "" : ": " + cause.getMessage()), cause)));
+            }
+            onFinished.accept(transaction);
+        }
+    }
+
+    /**
+     * Applies the transactions of both recordings with the S2PL or C2PL scheduler as two chains running in parallel: the commit (or
+     * abort) of a change submits the next change of the same scenario; the chains do not wait for each other, only the locks of the
+     * scheduler order them. With S2PL, only the change of the role is submitted (the reactions propagate it) and, before the next
+     * change is resolved, the elements the committed change created are replaced by the elements in the model (see
+     * {@link #replaceByElementsInModel}); with C2PL, the recorded transaction with the changes of the reactions is applied as it is.
+     * The first changes are admitted here, then the wait loop of the scheduler runs until all chains are done (it also restarts
+     * the transactions that were blocked or chosen as deadlock victims).
+     */
+    private static void runChains(String mode, RecordingScenarioTest target, boolean s2pl, TransactionRecording a, TransactionRecording b,
+            Map<TransactionRecording, Map<Uuid, EObject>> createdElements, Map<TransactionState<EObject>, List<Uuid>> targetUuids,
+            ThreadLocal<TransactionState<EObject>> running, List<RecordedChangeReplayResult> failures) {
+        ChainScheduler scheduler = s2pl
+                ? new ChainedS2PLScheduler(target.vsum, 2, new ReactionFootprintLockComputer(target.vsum))
+                : new ChainedC2PLScheduler(target.vsum, 2);
+        LoggingObserver observer = new LoggingObserver(mode, running, failures);
+        scheduler.addListener(observer);
+        Map<TransactionRecording, Integer> next = new ConcurrentHashMap<>(Map.of(a, 0, b, 0));
+        Map<TransactionState<EObject>, TransactionRecording> chainOf = new ConcurrentHashMap<>();
+        Map<TransactionState<EObject>, CreatedByTransaction> createdByTransaction = new ConcurrentHashMap<>();
+        Consumer<TransactionRecording> admitNext = new Consumer<>() {
+            @Override
+            public void accept(TransactionRecording recording) {
+                // a change that cannot be resolved is recorded as failed; the chain goes on with the next one
+                while (true) {
+                    int index = next.get(recording);
+                    List<List<EChange<Uuid>>> transactions = s2pl ? recording.roleChanges() : recording.transactions();
+                    if (index >= transactions.size()) {
+                        return;
+                    }
+                    next.put(recording, index + 1);
+                    String label = recording.name() + " change " + (index + 1) + "/" + transactions.size();
+                    RecordedChange change = index < recording.scenario().changes().size() ? recording.scenario().changes().get(index) : null;
+                    try {
+                        VitruviusChange<EObject> transaction = resolve(transactions.get(index), createdElements.get(recording), target.vsum);
+                        log(mode, label + " admitted (" + transaction.getEChanges().size() + " atomic changes)");
+                        scheduler.admitConcurrently(transaction, admitted -> {
+                            observer.labels.put(admitted, label);
+                            if (change != null) {
+                                observer.changes.put(admitted, change);
+                            }
+                            chainOf.put(admitted, recording);
+                            createdByTransaction.put(admitted, new CreatedByTransaction(createdElements.get(recording),
+                                    createdElementsOf(transactions.get(index))));
+                        });
+                        return;
+                    } catch (RuntimeException e) {
+                        log(mode, label + " FAILED to resolve: " + e);
+                        if (change != null) {
+                            failures.add(new RecordedChangeReplayResult(change, e));
+                        }
+                    }
+                }
+            }
+        };
+        observer.onFinished = finished -> {
+            if (s2pl) {
+                replaceByElementsInModel(Map.of(finished, createdByTransaction.get(finished)), targetUuids, target.vsum.getUuidResolver());
+            }
+            TransactionRecording recording = chainOf.get(finished);
+            if (recording != null) {
+                admitNext.accept(recording);
+            }
+        };
+        admitNext.accept(a);
+        admitNext.accept(b);
+        scheduler.waitForApplicationOfRunningTransactions();
     }
 
     /**

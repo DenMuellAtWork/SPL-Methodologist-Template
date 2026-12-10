@@ -83,6 +83,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- results of the experiments (RunParallelWithS2PL) as CSV files -->
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-csv</artifactId>
+            <version>1.14.0</version>
+            <scope>test</scope>
+        </dependency>
+
         <!-- Transaction Manager (https://github.com/vitruv-tools/Transaction-Manager, branch implement-transactions),
              installed locally with: ./mvnw -pl management -am install -Dmaven.test.skip=true -->
         <dependency>

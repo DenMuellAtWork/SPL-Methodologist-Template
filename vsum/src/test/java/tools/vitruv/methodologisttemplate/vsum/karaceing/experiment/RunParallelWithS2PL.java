@@ -8,6 +8,7 @@ import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.Trans
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,21 +28,25 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionM
  * are produced: all postconditions of the scenarios are checked, see
  * {@link tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest#POSTCONDITIONS}.
  *
+ * <p>In the parallel application every scenario is a chain: the commit (or abort) of a change submits the next change of the same
+ * scenario, and the two chains do not wait for each other; only the locks of the scheduler order their transactions. (The C2PL
+ * variant applies the i-th changes of both scenarios together and waits for them before the next round.)
+ *
  * Run with
  * ./mvnw -o -pl vsum -am test -Dtest=RunParallelWithS2PL -Dsurefire.failIfNoSpecifiedTests=false
  */
 public class RunParallelWithS2PL {
 
     /** R1 (vented brake disc) and R7 (wear tracking): both change FrontBrakeDisk of the brake specification. */
-    @Test
-    void r1AndR7(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R1", "R7", false);
+    @RepeatedTest(10)
+    void r1AndR7(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
+        run(vsumFolder, "R1", "R7", false, repetition.getCurrentRepetition());
     }
 
     /** R2 (two-piece caliper) and R3 (piston supplier change): both concern the front brake caliper. */
-    @Test
-    void r2AndR3(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R2", "R3", false);
+    @RepeatedTest(10)
+    void r2AndR3(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
+        run(vsumFolder, "R2", "R3", false, repetition.getCurrentRepetition());
     }
 
     /**
@@ -50,8 +55,8 @@ public class RunParallelWithS2PL {
      * conflicts, so nothing is asserted.
      */
     @RepeatedTest(10)
-    void r6AndR9(@TempDir Path vsumFolder) throws Exception {
-        run(vsumFolder, "R6", "R9", false);
+    void r6AndR9(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
+        run(vsumFolder, "R6", "R9", false, repetition.getCurrentRepetition());
     }
 
     /**
@@ -65,14 +70,22 @@ public class RunParallelWithS2PL {
      * @param nameB      the second scenario, e.g. "R7"
      * @param mayFail    whether the sequential applications may fail even without a reported conflict (a known failure): reported,
      *                   but not asserted
+     * @param run        the repetition of the test (1 if it is not repeated); the rows of the CSV files get it as {@code run}
      */
-    private static void run(Path vsumFolder, String nameA, String nameB, boolean mayFail) throws Exception {
+    private static void run(Path vsumFolder, String nameA, String nameB, boolean mayFail, int run) throws Exception {
         TransactionRecording a = record(vsumFolder, nameA);
         TransactionRecording b = record(vsumFolder, nameB);
         boolean conflicts = printConflicts(a.scenario(), b.scenario());
         ReplayResult sequential = applyWithS2PL(vsumFolder, false, a, b);
         ReplayResult reversed = applyWithS2PL(vsumFolder, false, b, a);
         ReplayResult parallel = applyWithS2PL(vsumFolder, true, a, b);
+        // the results as CSV files (see ResultCsv), before the assertions of evaluate can fail the test
+        ResultCsv.write("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameA + "-" + nameB, run, sequential, a, b);
+        ResultCsv.write("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameB + "-" + nameA, run, reversed, b, a);
+        ResultCsv.write("s2pl-" + nameA + "-" + nameB + "-parallel", run, parallel, a, b);
+        ResultCsv.writeFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameA + "-" + nameB, run, sequential, a, b);
+        ResultCsv.writeFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameB + "-" + nameA, run, reversed, b, a);
+        ResultCsv.writeFailures("s2pl-" + nameA + "-" + nameB + "-parallel", run, parallel, a, b);
         evaluate(nameA + " || " + nameB + " with S2PL", nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
     }
 }
