@@ -37,6 +37,7 @@ import tools.vitruv.change.composite.propagation.ChangePropagationListener;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RecordingScenarioTest.RecordedChange;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunner.PostconditionFailure;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunner.RecordedChangeReplayResult;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunner.ChangeTime;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunner.ReplayResult;
 import tools.vitruv.framework.vsum.internal.InternalVirtualModel;
 import tools.vitruv.transactions.management.TransactionState;
@@ -253,10 +254,12 @@ public final class TransactionManagerIntegration {
         }
         // written by the scheduler threads (aborts) and the main thread
         List<RecordedChangeReplayResult> failures = new CopyOnWriteArrayList<>();
+        // the time of each change, see ChangeTime (written by the scheduler threads)
+        List<ChangeTime> changeTimes = new CopyOnWriteArrayList<>();
         Map<TransactionRecording, Integer> next = new HashMap<>(Map.of(a, 0, b, 0));
         long start = System.nanoTime();
         if (parallel) {
-            runChains(mode, target, s2pl, a, b, createdElements, targetUuids, running, failures);
+            runChains(mode, target, s2pl, a, b, createdElements, targetUuids, running, failures, changeTimes);
         }
         for (List<TransactionRecording> round : rounds) {
             Scheduler<EObject> scheduler = s2pl
@@ -266,6 +269,10 @@ public final class TransactionManagerIntegration {
             LoggingObserver observer = new LoggingObserver(mode, running, failures);
             scheduler.addListener(observer);
             diagLabels = observer.labels;
+            // the change of this round (a round has one) and the time its transaction was admitted
+            String[] timedScenario = new String[1];
+            int[] timedChange = new int[1];
+            long[] admittedAt = new long[1];
             for (TransactionRecording recording : round) {
                 int index = next.get(recording);
                 if (index >= recording.transactions().size()) {
@@ -280,6 +287,9 @@ public final class TransactionManagerIntegration {
                     observer.admitting.set(label);
                     observer.admittingChange.set(change);
                     log(mode, label + " admitted (" + transaction.getEChanges().size() + " atomic changes)");
+                    timedScenario[0] = recording.name();
+                    timedChange[0] = index + 1;
+                    admittedAt[0] = System.nanoTime();
                     TransactionState<EObject> admitted = scheduler.admitTransaction(transaction);
                     if (s2pl) {
                         createdByTransaction.put(admitted, new CreatedByTransaction(createdElements.get(recording),
@@ -293,6 +303,9 @@ public final class TransactionManagerIntegration {
                 }
             }
             scheduler.waitForApplicationOfRunningTransactions();
+            if (timedScenario[0] != null) {
+                changeTimes.add(new ChangeTime(timedScenario[0], timedChange[0], System.nanoTime() - admittedAt[0]));
+            }
             if (s2pl) {
                 replaceByElementsInModel(createdByTransaction, targetUuids, target.vsum.getUuidResolver());
             }
@@ -305,7 +318,7 @@ public final class TransactionManagerIntegration {
                 List.of(a.name(), b.name()), s2pl ? POSTCONDITIONS : STATE_POSTCONDITIONS);
         List<String> state = VsumState.of(target);
         target.vsum.dispose();
-        return new ReplayResult(millis, failures, postconditionFailures, state);
+        return new ReplayResult(millis, failures, postconditionFailures, state, changeTimes);
     }
 
     /** A scheduler that can admit transactions from its observers (see {@link ChainedS2PLScheduler}). */
@@ -495,7 +508,7 @@ public final class TransactionManagerIntegration {
      */
     private static void runChains(String mode, RecordingScenarioTest target, boolean s2pl, TransactionRecording a, TransactionRecording b,
             Map<TransactionRecording, Map<Uuid, EObject>> createdElements, Map<TransactionState<EObject>, List<Uuid>> targetUuids,
-            ThreadLocal<TransactionState<EObject>> running, List<RecordedChangeReplayResult> failures) {
+            ThreadLocal<TransactionState<EObject>> running, List<RecordedChangeReplayResult> failures, List<ChangeTime> changeTimes) {
         // The virtual model does not save after every propagation of the S2PL chains: saving also removes the correspondences of elements
         // that another running propagation has detached but not yet propagated, so the reactions of that propagation would not find them.
         // The models are saved once, when all chains are done.
@@ -524,6 +537,8 @@ public final class TransactionManagerIntegration {
         Map<TransactionRecording, Integer> next = new ConcurrentHashMap<>(Map.of(a, 0, b, 0));
         Map<TransactionState<EObject>, TransactionRecording> chainOf = new ConcurrentHashMap<>();
         Map<TransactionState<EObject>, CreatedByTransaction> createdByTransaction = new ConcurrentHashMap<>();
+        // per transaction: the number of its change in the scenario and the time (System.nanoTime) it was admitted, see ChangeTime
+        Map<TransactionState<EObject>, long[]> admittedAs = new ConcurrentHashMap<>();
         // TEMPORARY experiment, with the environment variable EXPERIMENT_RESOLVER_THREAD: the next change is resolved and admitted by a
         // dedicated thread instead of the scheduler thread that ran the previous change. Resolving looks up elements by UUID, which marks
         // them as touched in the transaction of the calling thread (ElementRemovalTracker); on a scheduler thread, that transaction ends
@@ -549,7 +564,10 @@ public final class TransactionManagerIntegration {
                     try {
                         VitruviusChange<EObject> transaction = resolve(transactions.get(index), createdElements.get(recording), target.vsum);
                         log(mode, label + " admitted (" + transaction.getEChanges().size() + " atomic changes)");
+                        long admittedAt = System.nanoTime();
+                        int changeNumber = index + 1;
                         scheduler.admitConcurrently(transaction, admitted -> {
+                            admittedAs.put(admitted, new long[] { changeNumber, admittedAt });
                             observer.labels.put(admitted, label);
                             if (change != null) {
                                 observer.changes.put(admitted, change);
@@ -570,6 +588,11 @@ public final class TransactionManagerIntegration {
         };
         LockLogging finalLockLogging = lockLogging;
         observer.onFinished = finished -> {
+            long[] admission = admittedAs.remove(finished);
+            TransactionRecording finishedRecording = chainOf.get(finished);
+            if (admission != null && finishedRecording != null) {
+                changeTimes.add(new ChangeTime(finishedRecording.name(), (int) admission[0], System.nanoTime() - admission[1]));
+            }
             if (finalLockLogging != null) {
                 finalLockLogging.finished(finished, observer.labels.get(finished));
             }

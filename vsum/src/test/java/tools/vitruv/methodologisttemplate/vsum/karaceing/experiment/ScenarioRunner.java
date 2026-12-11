@@ -88,7 +88,20 @@ public final class ScenarioRunner {
      * ({@link VsumState#of}), e.g. to compare it with the state after another order of the changes.
      */
     public record ReplayResult(long millis, List<RecordedChangeReplayResult> failures, List<PostconditionFailure> postconditionFailures,
-            List<String> state) {
+            List<String> state, List<ChangeTime> changeTimes) {
+    }
+
+    /**
+     * The time it took to apply one change of a scenario in a replay: for the replay without transaction manager from the start of the
+     * application of the change to its end, with the transaction manager from the admission of the transaction to its commit or abort
+     * (so it includes the time the transaction waited for locks and was restarted). Resolving the change before the admission and the
+     * bookkeeping of the experiment after the commit are not included. Example: {@code new ChangeTime("R1", 2, 12_500_000)}.
+     *
+     * @param scenario the name of the scenario, e.g. "R1"
+     * @param change   the number of the change in the scenario, from 1
+     * @param nanos    the time in ns
+     */
+    public record ChangeTime(String scenario, int change, long nanos) {
     }
 
     /**
@@ -132,12 +145,13 @@ public final class ScenarioRunner {
 
         // written by both threads when replaying in parallel
         List<RecordedChangeReplayResult> failures = new CopyOnWriteArrayList<>();
+        List<ChangeTime> changeTimes = new CopyOnWriteArrayList<>();
         long start = System.nanoTime();
         if (parallel) {
-            runInParallel(() -> failures.addAll(applyAllChanges(target, a)), () -> failures.addAll(applyAllChanges(target, b)));
+            runInParallel(() -> failures.addAll(applyAllChanges(target, a, changeTimes)), () -> failures.addAll(applyAllChanges(target, b, changeTimes)));
         } else {
-            failures.addAll(applyAllChanges(target, a));
-            failures.addAll(applyAllChanges(target, b));
+            failures.addAll(applyAllChanges(target, a, changeTimes));
+            failures.addAll(applyAllChanges(target, b, changeTimes));
         }
         long millis = millisSince(start);
 
@@ -146,7 +160,30 @@ public final class ScenarioRunner {
         List<PostconditionFailure> postconditionFailures = checkPostconditions(mode, target, List.of(a.name(), b.name()), POSTCONDITIONS);
         List<String> state = VsumState.of(target);
         target.vsum.dispose();
-        return new ReplayResult(millis, failures, postconditionFailures, state);
+        return new ReplayResult(millis, failures, postconditionFailures, state, changeTimes);
+    }
+
+    /**
+     * Replays one recording alone on a fresh copy of the initial state in vsumFolder/alone-NAME (e.g. alone-R3), without transaction
+     * manager, checks the postconditions of its scenario and returns the result. Replaying two recordings in isolation applies each of
+     * them to the original VSUM, so the position of an element in a list does not depend on the changes of the other scenario.
+     *
+     * @param vsumFolder the folder for the VSUM copy
+     * @param recording  the recording, e.g. of R3
+     */
+    public static ReplayResult replayAlone(Path vsumFolder, RecordingScenarioTest recording) throws Exception {
+        String mode = "alone-" + recording.name();
+        RecordingScenarioTest target = openInitialState(vsumFolder, mode);
+        target.answerAs(List.of(recording));
+        List<ChangeTime> changeTimes = new CopyOnWriteArrayList<>();
+        long start = System.nanoTime();
+        List<RecordedChangeReplayResult> failures = applyAllChanges(target, recording, changeTimes);
+        long millis = millisSince(start);
+        logState(mode, target);
+        List<PostconditionFailure> postconditionFailures = checkPostconditions(mode, target, List.of(recording.name()), POSTCONDITIONS);
+        List<String> state = VsumState.of(target);
+        target.vsum.dispose();
+        return new ReplayResult(millis, failures, postconditionFailures, state, changeTimes);
     }
 
     /**
@@ -190,21 +227,26 @@ public final class ScenarioRunner {
      *
      * @param target    the test with the VSUM to replay on
      * @param recording the test that recorded the changes
+     * @param times     receives the time of each change that was applied (see {@link ChangeTime}); also of the failed ones
      * @return one entry per failed change (with the exception), empty if all were applied
      */
-    private static List<RecordedChangeReplayResult> applyAllChanges(RecordingScenarioTest target, RecordingScenarioTest recording) {
+    private static List<RecordedChangeReplayResult> applyAllChanges(RecordingScenarioTest target, RecordingScenarioTest recording,
+            List<ChangeTime> times) {
         String label = target.name() + " " + recording.name();
         List<RecordedChange> changes = recording.changes();
         List<RecordedChangeReplayResult> failures = new ArrayList<>();
         for (int i = 0; i < changes.size(); i++) {
             String change = "change " + (i + 1) + "/" + changes.size();
             log(label, change + " started");
+            long start = System.nanoTime();
             try {
                 target.applyChange(recording, changes.get(i));
                 log(label, change + " done");
             } catch (RuntimeException e) {
                 log(label, change + " FAILED: " + e);
                 failures.add(new RecordedChangeReplayResult(changes.get(i), e));
+            } finally {
+                times.add(new ChangeTime(recording.name(), i + 1, System.nanoTime() - start));
             }
         }
         return failures;
