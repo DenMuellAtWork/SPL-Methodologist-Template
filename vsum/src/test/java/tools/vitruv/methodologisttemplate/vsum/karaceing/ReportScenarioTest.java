@@ -156,7 +156,8 @@ public class ReportScenarioTest extends KARaceIngTestBase {
     }
 
     private static Material material(CADDocument document, String name) {
-        return document.getMaterials().stream().filter(m -> name.equals(m.getName())).findFirst().orElseThrow();
+        return document.getMaterials().stream().filter(m -> name.equals(m.getName())).findFirst()
+                .orElseThrow(() -> new AssertionError("no material " + name + " in the document"));
     }
 
     private static Box box(String name, double length, double width, double height, Material material) {
@@ -258,7 +259,7 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      */
     public void assertScenario1StatePostconditions() {
         assertEquals("vented", bomValue("DES-FrontBrakeDisc", "specification"), "AR1: the BOM orders vented discs");
-        assertEquals("true", simParameter("FrontBrakeDiscModel", "ventilated"));
+        assertEquals("true", simParameter("FrontBrakeDiscModel", "ventilated"), "Simulation uses a vented brake disc");
     }
 
     /**
@@ -266,8 +267,11 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * stakeholders and the correspondences.
      */
     public void assertScenario1ReactionPostconditions() {
-        assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "des.cad").contains("FrontBrakeDisc"));
-        assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "karaceing.bom").contains("DES-FrontBrakeDisc"));
+        assertTrue(
+            correspondingNames("prj.requirements", "ANF-R01", "requirement", "des.cad").contains("FrontBrakeDisc"),
+            "Requirements trace brake disc to the CAD model");
+        assertTrue(correspondingNames("prj.requirements", "ANF-R01", "requirement", "karaceing.bom").contains("DES-FrontBrakeDisc"),
+            "Requirements trace brake disc to the BOM");
         assertNotified("Design Engineer", "New requirement ANF-R01", "HydraulicBrakes");
         assertNotified("Procurement Manager", "New requirement ANF-R01");
         assertNotified("Procurement Manager", "DES-FrontBrakeDisc", "specification solid -> vented", "ANF-R01");
@@ -628,9 +632,12 @@ public class ReportScenarioTest extends KARaceIngTestBase {
         read(List.of(SimulinkModel.class), view -> {
             SimulinkModel sim = root(view, SimulinkModel.class);
             Block unit = get(sim, "IntegratedBrakeControlUnit");
-            assertEquals("BrakeSystemModel", KARaceIngUtil.nameOf(unit.eContainer()));
-            assertTrue(unit.getParameters().stream().anyMatch(p -> "signal:BOTSState".equals(p.getName()) && "bots_sdc_open".equals(p.getValue())));
-            assertTrue(unit.getParameters().stream().anyMatch(p -> "signal:ValveCommand".equals(p.getName())));
+            assertEquals("BrakeSystemModel", KARaceIngUtil.nameOf(unit.eContainer()), 
+            "BrakeSystemModel contains IntegratedBrakeControlUnit");
+            assertTrue(unit.getParameters().stream().anyMatch(p -> "signal:BOTSState".equals(p.getName()) && "bots_sdc_open".equals(p.getValue())),
+                "IntegratedBrakeControlUnit has its BOTSSignal set to bots_sdc_open");
+            assertTrue(unit.getParameters().stream().anyMatch(p -> "signal:ValveCommand".equals(p.getName())), 
+            "IntegratedBrakeControlUnit has ValveCommand");
             assertNull(find(sim, "ABSControl"), "the separate ABS block is removed");
             assertNull(find(sim, "BOTSSwitchLogic"), "the separate BOTS block is removed");
             return null;

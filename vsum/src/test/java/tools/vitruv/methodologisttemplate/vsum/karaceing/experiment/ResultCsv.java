@@ -170,11 +170,16 @@ final class ResultCsv {
     }
 
     /**
-     * The class and the first line of the message of the throwable, e.g. "IllegalStateException: dangling object ... detected" or
+     * The class and the message of the throwable (the first line, all lines for an assertion), e.g. "IllegalStateException: dangling object ... detected" or
      * "AssertionFailedError: the separate ABS block is removed ==> expected: &lt;null&gt; but was: ...".
      */
     private static String describe(Throwable throwable) {
-        String message = throwable.getMessage() == null ? "" : throwable.getMessage().lines().findFirst().orElse("");
+        String text = throwable.getMessage() == null ? "" : throwable.getMessage();
+        // the message of a violated assertion is the answer (e.g. AssertJ: "[the separate ABS block is removed] \nExpecting null but was
+        // ..."): all of it on one line, without the "at ..." line of the location that AssertJ adds to soft errors (always the wrapper); of other exceptions only the first line
+        String message = throwable instanceof AssertionError
+                ? text.lines().map(String::strip).filter(line -> !line.isEmpty() && !line.startsWith("at ")).collect(java.util.stream.Collectors.joining(" "))
+                : text.lines().findFirst().orElse("");
         return throwable.getClass().getSimpleName() + (message.isEmpty() ? "" : ": " + message);
     }
 }

@@ -94,7 +94,7 @@ public final class SoftTestAssertions {
     }
 
     public static void assertNull(Object actual) {
-        provider().assertThat(actual).isNull();
+        provider().assertThat(actual).as("expected "+actual+" to not exist").isNull();
     }
 
     public static void assertNull(Object actual, String message) {
@@ -102,7 +102,7 @@ public final class SoftTestAssertions {
     }
 
     public static void assertNotNull(Object actual) {
-        provider().assertThat(actual).isNotNull();
+        provider().assertThat(actual).as("expected existence of object").isNotNull();
     }
 
     public static void assertNotNull(Object actual, String message) {
@@ -110,7 +110,7 @@ public final class SoftTestAssertions {
     }
 
     public static void assertEquals(Object expected, Object actual) {
-        provider().assertThat(actual).isEqualTo(expected);
+        provider().assertThat(actual).as("received " + actual + " instead of " + expected).isEqualTo(expected);
     }
 
     public static void assertEquals(Object expected, Object actual, String message) {
