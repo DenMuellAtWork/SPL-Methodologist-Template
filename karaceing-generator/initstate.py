@@ -671,6 +671,19 @@ for pos in ['Front', 'Rear']:
 ac = tree_add('thermo', 'BrakeThermalManagement', 'thermal', 'AnalysisCase', 'CaliperPistonTemperatureAnalysis', method='transient FE (endurance)',
               ambientTemperature=30.0, result='piston temperature 310 C < limit 350 C', passed=True)
 ac.analysedElements.extend(PISTON_THERMO.values())
+# THERMO (R11, R12; DRAFT, illustrative values of REPORT 'Dünnere Scheibe x Bohrungen', M1 model): thermal model of the
+# front disc with its endurance temperature limit and a thermomechanical fatigue analysis (damage D <= D_zul)
+rho, cp, k = MATERIAL_DATA['Steel']
+DISC_THERMO = tree_add('thermo', 'BrakeThermalManagement', 'thermal', 'ThermalComponent', 'FrontBrakeDiscThermalModel',
+                       material='Steel', thermalConductivity=k, specificHeatCapacity=cp, temperatureLimit=650.0)
+ac2 = tree_add('thermo', 'BrakeThermalManagement', 'thermal', 'AnalysisCase', 'BrakeDiscEnduranceTemperatureAnalysis',
+               method='1D transient, endurance load collective', ambientTemperature=30.0,
+               result='DRAFT: disc temperature 480 C < limit 650 C', passed=True)
+ac2.analysedElements.append(DISC_THERMO)
+ac3 = tree_add('thermo', 'BrakeThermalManagement', 'thermal', 'AnalysisCase', 'BrakeDiscThermalFatigueAnalysis',
+               method='thermomechanical fatigue (LCF), linear damage accumulation', ambientTemperature=30.0,
+               result='DRAFT: damage D = 0.48 <= D_zul 1.0 (utilisation 48 %)', passed=True)
+ac3.analysedElements.append(DISC_THERMO)
 # VAL (R2, R3, R4, R5, R1): brake validation suite
 tree_add('val', None, 'testbench', 'TestSuite', 'BrakeValidation')
 VERIFIES = {}
@@ -699,6 +712,11 @@ test_case('ScatterShieldCompliance', 'technical inspection of the scatter shield
           ['ANF-259', 'ANF-260', 'ANF-261', 'ANF-262', 'ANF-263', 'ANF-264', 'ANF-265'])
 test_case('BrakeOverTravelSwitchTest', 'simulate a brake circuit failure and press the pedal beyond its travel', 'the SDC opens',
           [('BOTSActuation', 'press the pedal beyond its travel', 'SDC open')], ['ANF-221', 'ANF-222'])
+test_case('BrakeDiscEnduranceTemperatureTest', 'endurance run with thermocouples on the front brake disc', 'disc temperature below the limit',
+          [('BrakeDiscTemperatureMeasurement', 'measure the disc temperature', 'FrontBrakeDiscThermalModel temperature <= 650.0 C')])
+test_case('BrakeDiscThermalFatigueTest', 'endurance run with crack inspection of the front brake disc between the holes',
+          'damage D <= D_zul, no heat checks',
+          [('BrakeDiscCrackInspection', 'inspect the disc for heat checks after the endurance run', 'damage D <= 1.0')])
 # AERO (R1, FT-08): the region around wheels and brakes in which the aerodynamics engineer assesses the airflow
 tree_add('aero', None, 'cad', 'Assembly', 'WheelAndBrakeFlowRegion', label='WheelAndBrakeFlowRegion')
 # PRJ (R4): ANF-217 lists the allowed brake pedal materials (before the regulation change: also machined titanium)
@@ -765,6 +783,9 @@ for pos in ['Front', 'Rear']:
     rov('des.brakesystem', f'{pos}BrakePads', 'sim.simulink', f'{pos}BrakePadModel', 'K5', 'R7: pad wear (thickness, wear warning) is a simulation parameter')
     rov('des.brakesystem', f'{pos}WheelSpeedSensor', 'elec.electrical', f'{pos}WheelSpeedSensor', 'K5', 'R6: ABS sensor of the specification is the electrical wheel speed sensor')
     rov('thermo.thermal', f'{pos}CaliperPistonThermalModel', 'val.testbench', 'CaliperPistonTemperatureTest', 'K7', 'R3: the temperature limit is the pass criterion of the test')
+rov('des.cad', 'FrontBrakeDisc', 'thermo.thermal', 'FrontBrakeDiscThermalModel', 'K2', 'R11/R12: disc thickness and holes change heat capacity, cooling surface and the notch at the hole edges')
+rov('thermo.thermal', 'FrontBrakeDiscThermalModel', 'val.testbench', 'BrakeDiscEnduranceTemperatureTest', 'K7', 'R11: the disc temperature limit is the pass criterion of the test')
+rov('thermo.thermal', 'FrontBrakeDiscThermalModel', 'val.testbench', 'BrakeDiscThermalFatigueTest', 'K7', 'R12: the damage limit D <= D_zul is checked by the fatigue test')
 rov('des.brakesystem', 'FrontBrakeHose', 'des.cad', 'FrontBrakeHose', 'K5', 'specified and designed brake hose')
 rov('elec.electrical', 'ABSControlUnit', 'sim.simulink', 'ABSControl', 'K8', 'R6: ABS signal interfaces are the inputs/outputs of the ABS control block')
 rov('elec.electrical', 'BOTSSwitch', 'sim.simulink', 'BOTSSwitchLogic', 'K8', 'R6/R9: BOTS signal is evaluated by the switch logic')

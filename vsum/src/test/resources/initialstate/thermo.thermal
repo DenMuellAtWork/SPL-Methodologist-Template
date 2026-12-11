@@ -51,5 +51,8 @@
     <elements xsi:type="thermal:ThermalComponent" name="RearCaliperPistonThermalModel" material="Titanium" supplier="PistonSupplier A" thermalConductivity="7.0" specificHeatCapacity="520.0" temperatureLimit="350.0"/>
     <elements xsi:type="thermal:HeatSource" name="RearBrakeDiscHeatSource" heatLoad="25000.0" maxTemperature="650.0"/>
     <elements xsi:type="thermal:AnalysisCase" name="CaliperPistonTemperatureAnalysis" method="transient FE (endurance)" ambientTemperature="30.0" result="piston temperature 310 C &lt; limit 350 C" passed="true" analysedElements="//@elements.4/@elements.0 //@elements.4/@elements.2"/>
+    <elements xsi:type="thermal:ThermalComponent" name="FrontBrakeDiscThermalModel" material="Steel" thermalConductivity="45.0" specificHeatCapacity="460.0" temperatureLimit="650.0"/>
+    <elements xsi:type="thermal:AnalysisCase" name="BrakeDiscEnduranceTemperatureAnalysis" method="1D transient, endurance load collective" ambientTemperature="30.0" result="DRAFT: disc temperature 480 C &lt; limit 650 C" passed="true" analysedElements="//@elements.4/@elements.5"/>
+    <elements xsi:type="thermal:AnalysisCase" name="BrakeDiscThermalFatigueAnalysis" method="thermomechanical fatigue (LCF), linear damage accumulation" ambientTemperature="30.0" result="DRAFT: damage D = 0.48 &lt;= D_zul 1.0 (utilisation 48 %)" passed="true" analysedElements="//@elements.4/@elements.5"/>
   </elements>
 </thermal:ThermalAnalysisModel>

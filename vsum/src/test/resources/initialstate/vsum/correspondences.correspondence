@@ -21600,4 +21600,36 @@
     <leftEObjects href="../prj.requirements#//@sections.5/@sections.2/@requirements.26"/>
     <rightEObjects href="../val.testbench#//@elements.2/@elements.5"/>
   </correspondences>
+  <correspondences xsi:type="correspondence_1:ReactionsCorrespondence" tag="">
+    <leftEObjects href="../karaceing.uvl#//@tree/@root/@feature.0/@children.5/@feature.0"/>
+    <rightEObjects href="../thermo.thermal#//@elements.4/@elements.5"/>
+  </correspondences>
+  <correspondences xsi:type="correspondence_1:ReactionsCorrespondence" tag="">
+    <leftEObjects href="../karaceing.uvl#//@tree/@root/@feature.0/@children.5/@feature.0"/>
+    <rightEObjects href="../thermo.thermal#//@elements.4/@elements.6"/>
+  </correspondences>
+  <correspondences xsi:type="correspondence_1:ReactionsCorrespondence" tag="">
+    <leftEObjects href="../karaceing.uvl#//@tree/@root/@feature.0/@children.5/@feature.0"/>
+    <rightEObjects href="../thermo.thermal#//@elements.4/@elements.7"/>
+  </correspondences>
+  <correspondences xsi:type="correspondence_1:ReactionsCorrespondence" tag="">
+    <leftEObjects href="../karaceing.uvl#//@tree/@root/@feature.0/@children.8/@feature.0"/>
+    <rightEObjects href="../val.testbench#//@elements.2/@elements.6"/>
+  </correspondences>
+  <correspondences xsi:type="correspondence_1:ReactionsCorrespondence" tag="">
+    <leftEObjects href="../karaceing.uvl#//@tree/@root/@feature.0/@children.8/@feature.0"/>
+    <rightEObjects href="../val.testbench#//@elements.2/@elements.7"/>
+  </correspondences>
+  <correspondences xsi:type="correspondence_1:ReactionsCorrespondence" tag="overlap">
+    <leftEObjects href="../des.cad#//@objects.2/@children.0/@children.2"/>
+    <rightEObjects href="../thermo.thermal#//@elements.4/@elements.5"/>
+  </correspondences>
+  <correspondences xsi:type="correspondence_1:ReactionsCorrespondence" tag="overlap">
+    <leftEObjects href="../thermo.thermal#//@elements.4/@elements.5"/>
+    <rightEObjects href="../val.testbench#//@elements.2/@elements.6"/>
+  </correspondences>
+  <correspondences xsi:type="correspondence_1:ReactionsCorrespondence" tag="overlap">
+    <leftEObjects href="../thermo.thermal#//@elements.4/@elements.5"/>
+    <rightEObjects href="../val.testbench#//@elements.2/@elements.7"/>
+  </correspondences>
 </correspondence:Correspondences>

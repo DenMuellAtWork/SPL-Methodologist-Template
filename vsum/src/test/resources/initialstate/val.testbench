@@ -57,5 +57,11 @@
     <elements xsi:type="testbench:TestCase" name="BrakeOverTravelSwitchTest" procedure="simulate a brake circuit failure and press the pedal beyond its travel" passCriterion="the SDC opens" verifiedRequirements="ANF-221 ANF-222">
       <steps name="BOTSActuation" description="press the pedal beyond its travel" expectedResult="SDC open"/>
     </elements>
+    <elements xsi:type="testbench:TestCase" name="BrakeDiscEnduranceTemperatureTest" procedure="endurance run with thermocouples on the front brake disc" passCriterion="disc temperature below the limit" verifiedRequirements="EOrderedSet()">
+      <steps name="BrakeDiscTemperatureMeasurement" description="measure the disc temperature" expectedResult="FrontBrakeDiscThermalModel temperature &lt;= 650.0 C"/>
+    </elements>
+    <elements xsi:type="testbench:TestCase" name="BrakeDiscThermalFatigueTest" procedure="endurance run with crack inspection of the front brake disc between the holes" passCriterion="damage D &lt;= D_zul, no heat checks" verifiedRequirements="EOrderedSet()">
+      <steps name="BrakeDiscCrackInspection" description="inspect the disc for heat checks after the endurance run" expectedResult="damage D &lt;= 1.0"/>
+    </elements>
   </elements>
 </testbench:TestBenchConfiguration>
