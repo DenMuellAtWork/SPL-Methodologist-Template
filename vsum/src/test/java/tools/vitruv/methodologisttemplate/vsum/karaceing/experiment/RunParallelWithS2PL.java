@@ -62,6 +62,16 @@ public class RunParallelWithS2PL {
     }
 
     /**
+     * R11 (thinner brake disc) and R12 (cross-drilled brake disc): both change the geometry of the front disc, so both rewrite the
+     * mass, inertia and heat capacity of the simulation and the mass of the BOM item of the disc. Repeated, because the parallel
+     * application is not deterministic (see {@link RunParallel#r11AndR12}).
+     */
+    @RepeatedTest(30)
+    void r11AndR12(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
+        run(vsumFolder, "R11", "R12", false, repetition.getCurrentRepetition());
+    }
+
+    /**
      * Records both scenarios, prints their conflicts, applies the changes of their roles with the S2PL scheduler once one after the
      * other (in both orders) and once in parallel, and reports and asserts the result like {@link RunParallel#evaluate}. Example:
      * {@code run(vsumFolder, "R1", "R7", false)} prints the reports of R1 and R7, their conflicts and e.g. "Time R1 || R7 with S2PL:
@@ -91,6 +101,9 @@ public class RunParallelWithS2PL {
         ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameA + "-" + nameB, run, sequential);
         ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameB + "-" + nameA, run, reversed);
         ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-parallel", run, parallel);
+        ResultCsv.writeLocks("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameA + "-" + nameB, run, sequential);
+        ResultCsv.writeLocks("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameB + "-" + nameA, run, reversed);
+        ResultCsv.writeLocks("s2pl-" + nameA + "-" + nameB + "-parallel", run, parallel);
         Map<String, ReplayResult> states = new LinkedHashMap<>();
         states.put(nameA + "->" + nameB, sequential);
         states.put(nameB + "->" + nameA, reversed);

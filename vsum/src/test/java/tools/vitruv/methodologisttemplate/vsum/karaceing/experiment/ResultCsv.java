@@ -108,6 +108,30 @@ final class ResultCsv {
     }
 
     /**
+     * Adds one row to {@code DIRECTORY/name-locks.csv} with the number of the run, the number of times a transaction was blocked by
+     * the locks of another one and the number of times a transaction was chosen as deadlock victim (and restarted) in the replay.
+     * The first run (1) starts the file with the header, the later runs append. Example (two runs of a parallel replay):
+     * <pre>
+     * run,blocks,deadlockVictims
+     * 1,0,1
+     * 2,0,1
+     * </pre>
+     *
+     * @param name   the name of the file without "-locks.csv", the same as for {@link #write}, e.g. "s2pl-R11-R12-parallel"
+     * @param run    the repetition of the test, starting with 1
+     * @param result the result of the application of the recordings
+     */
+    static void writeLocks(String name, int run, ReplayResult result) throws IOException {
+        Files.createDirectories(DIRECTORY);
+        CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("run", "blocks", "deadlockVictims").setSkipHeaderRecord(run != 1).get();
+        StandardOpenOption mode = run == 1 ? StandardOpenOption.TRUNCATE_EXISTING : StandardOpenOption.APPEND;
+        try (Writer writer = Files.newBufferedWriter(DIRECTORY.resolve(name + "-locks.csv"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, mode); CSVPrinter printer = new CSVPrinter(writer, format)) {
+            printer.printRecord(run, result.blocks(), result.deadlockVictims());
+        }
+    }
+
+    /**
      * Adds a row for every violated check of the postconditions of the result to {@code DIRECTORY/name-postconditions.csv}: the number
      * of the run, the scenario whose postconditions do not hold and the failed check (all failed checks of a scenario, not only the
      * first; there is no number of a change, the postconditions are checked on the result of the whole application). The first run (1) starts the file with the header, the later runs append.

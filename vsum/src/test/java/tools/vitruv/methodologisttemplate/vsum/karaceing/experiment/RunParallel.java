@@ -71,6 +71,16 @@ public class RunParallel {
     }
 
     /**
+     * R11 (thinner brake disc) and R12 (cross-drilled brake disc): the Design Engineer changes the height of the front disc body
+     * (R11) and cuts holes of the same height from it (R12); both change the geometry, so both rewrite the mass, inertia and heat
+     * capacity of the simulation and the mass of the BOM item of the disc. Repeated, because the parallel replay is not deterministic.
+     */
+    @RepeatedTest(30)
+    void r11AndR12(@TempDir Path vsumFolder) throws Exception {
+        run(vsumFolder, "R11", "R12", false);
+    }
+
+    /**
      * Records both scenarios, prints their conflicts and the time of both runs, replayed without transaction manager once one after the
      * other and once in parallel. Example: {@code run(vsumFolder, "R1", "R7", false)} prints the reports of R1 and R7, their
      * conflicts and e.g. "Time R1 || R7...: sequential 900 ms, parallel 600 ms, saved 300 ms (33 %)".

@@ -75,32 +75,36 @@ public class ReportScenarioTest extends KARaceIngTestBase {
      * any VSUM on which the scenario was executed or its recording replayed. Example:
      * {@code POSTCONDITIONS.get("R1").accept(test);}
      */
-    public static final Map<String, Consumer<ReportScenarioTest>> POSTCONDITIONS = Map.of(
-            "R1", ReportScenarioTest::assertScenario1Postconditions,
-            "R2", ReportScenarioTest::assertScenario2Postconditions,
-            "R3", ReportScenarioTest::assertScenario3Postconditions,
-            "R4", ReportScenarioTest::assertScenario4Postconditions,
-            "R5", ReportScenarioTest::assertScenario5Postconditions,
-            "R6", ReportScenarioTest::assertScenario6Postconditions,
-            "R7", ReportScenarioTest::assertScenario7Postconditions,
-            "R8", ReportScenarioTest::assertScenario8Postconditions,
-            "R9", ReportScenarioTest::assertScenario9Postconditions);
+    public static final Map<String, Consumer<ReportScenarioTest>> POSTCONDITIONS = Map.ofEntries(
+            Map.entry("R1", ReportScenarioTest::assertScenario1Postconditions),
+            Map.entry("R2", ReportScenarioTest::assertScenario2Postconditions),
+            Map.entry("R3", ReportScenarioTest::assertScenario3Postconditions),
+            Map.entry("R4", ReportScenarioTest::assertScenario4Postconditions),
+            Map.entry("R5", ReportScenarioTest::assertScenario5Postconditions),
+            Map.entry("R6", ReportScenarioTest::assertScenario6Postconditions),
+            Map.entry("R7", ReportScenarioTest::assertScenario7Postconditions),
+            Map.entry("R8", ReportScenarioTest::assertScenario8Postconditions),
+            Map.entry("R9", ReportScenarioTest::assertScenario9Postconditions),
+            Map.entry("R11", ReportScenarioTest::assertScenario11Postconditions),
+            Map.entry("R12", ReportScenarioTest::assertScenario12Postconditions));
 
     /**
      * The state part of the postconditions of the scenarios (see {@link #POSTCONDITIONS}): only what the models contain, not the
      * notifications and correspondences. These can be checked where no reactions run, e.g. after applying recorded transactions
      * with the Transaction Manager. Example: {@code STATE_POSTCONDITIONS.get("R1").accept(test);}
      */
-    public static final Map<String, Consumer<ReportScenarioTest>> STATE_POSTCONDITIONS = Map.of(
-            "R1", ReportScenarioTest::assertScenario1StatePostconditions,
-            "R2", ReportScenarioTest::assertScenario2StatePostconditions,
-            "R3", ReportScenarioTest::assertScenario3StatePostconditions,
-            "R4", ReportScenarioTest::assertScenario4StatePostconditions,
-            "R5", ReportScenarioTest::assertScenario5StatePostconditions,
-            "R6", ReportScenarioTest::assertScenario6StatePostconditions,
-            "R7", ReportScenarioTest::assertScenario7StatePostconditions,
-            "R8", ReportScenarioTest::assertScenario8StatePostconditions,
-            "R9", ReportScenarioTest::assertScenario9StatePostconditions);
+    public static final Map<String, Consumer<ReportScenarioTest>> STATE_POSTCONDITIONS = Map.ofEntries(
+            Map.entry("R1", ReportScenarioTest::assertScenario1StatePostconditions),
+            Map.entry("R2", ReportScenarioTest::assertScenario2StatePostconditions),
+            Map.entry("R3", ReportScenarioTest::assertScenario3StatePostconditions),
+            Map.entry("R4", ReportScenarioTest::assertScenario4StatePostconditions),
+            Map.entry("R5", ReportScenarioTest::assertScenario5StatePostconditions),
+            Map.entry("R6", ReportScenarioTest::assertScenario6StatePostconditions),
+            Map.entry("R7", ReportScenarioTest::assertScenario7StatePostconditions),
+            Map.entry("R8", ReportScenarioTest::assertScenario8StatePostconditions),
+            Map.entry("R9", ReportScenarioTest::assertScenario9StatePostconditions),
+            Map.entry("R11", ReportScenarioTest::assertScenario11StatePostconditions),
+            Map.entry("R12", ReportScenarioTest::assertScenario12StatePostconditions));
 
     @BeforeEach
     public void loadInitialState(@TempDir Path storageFolder) {
@@ -837,6 +841,120 @@ public class ReportScenarioTest extends KARaceIngTestBase {
         assertNotified("Electrical Engineer", "New requirement ANF-R09", "BOTSSwitch");
         assertNotified("Simulation Engineer", "BOTSTravelSensor", "signal:PedalTravel");
         assertNotified("Simulation Engineer", "signal:Warning bots_warning -> bots_overtravel_warning");
+    }
+
+    // ------------------------------------------------------------------ R11
+
+    /**
+     * R11 Thinner brake disc (scenario "Dünnere Scheibe x Bohrungen", change Delta 1; not part of the TechReport). To save
+     * weight the Design Engineer reduces the height (thickness) of the front brake disc cylinder from 4 mm to 3.2 mm (-20 %).
+     * The scenario and its postconditions only concern the thickness of the disc: what Vitruvius derives from it (mass, heat
+     * capacity, notifications) also depends on the other changes of the disc (R12) and is not asserted here.
+     */
+    @Test
+    @DisplayName("R11 Thinner brake disc (Delta 1 of the thickness x holes scenario)")
+    public void reportScenario11ThinnerBrakeDisc() {
+        answerRemainingDialogsWithDefaults();
+        assertEquals(0.004, discThickness(), 1e-9, "initial thickness of the disc");
+
+        // Design Engineer: disc thickness 4 mm -> 3.2 mm
+        change(List.of(CADDocument.class), view -> {
+            Cylinder body = get(get(root(view, CADDocument.class, "DES"), "FrontBrakeDisc"), "FrontBrakeDiscBody");
+            body.setHeight(0.0032);
+        });
+        assertScenario11Postconditions();
+    }
+
+    private double discThickness() {
+        return read(List.of(CADDocument.class),
+            view -> ((Cylinder) get(get(root(view, CADDocument.class, "DES"), "FrontBrakeDisc"), "FrontBrakeDiscBody")).getHeight());
+    }
+
+    /** What holds after R11: the front brake disc is 3.2 mm thick. Can be called on any VSUM on which R11 was replayed. */
+    public void assertScenario11Postconditions() {
+        assertScenario11StatePostconditions();
+        assertScenario11ReactionPostconditions();
+    }
+
+    /** The part of {@link #assertScenario11Postconditions} about the state of the models: the thickness of the disc. */
+    public void assertScenario11StatePostconditions() {
+        assertEquals(0.0032, discThickness(), 1e-9, "thickness of the front brake disc");
+    }
+
+    /** The part of {@link #assertScenario11Postconditions} about what only the reactions produce: nothing (no assertion). */
+    public void assertScenario11ReactionPostconditions() {
+        // intentionally empty: R11 asserts only the thickness of the disc
+    }
+
+    // ------------------------------------------------------------------ R12
+
+    /**
+     * R12 Cross-drilled brake disc (scenario "Dünnere Scheibe x Bohrungen", change Delta 2; not part of the TechReport). To
+     * improve cooling the Thermodynamics team asks for 48 cross-drilled holes of 8 mm diameter in the front brake disc, which the
+     * Design Engineer drills into the disc of the initial state (4 mm thick, solid). Vitruvius derives mass, inertia and heat
+     * capacity from the geometry (holes are subtracted by the Cut operation) and propagates them to the brake model of the
+     * simulation and to the BOM (K1, K4); the disc now counts as vented. It informs the Simulation, Thermodynamics and
+     * Validation Engineers.
+     *
+     * <p>The holes are a notch at which thermal cracks start; the damage limit D &lt;= D_zul that this affects has no owner and is
+     * not propagated (the thermal fatigue analysis of the disc still reports "passed"). R11 is the other change of the scenario.
+     */
+    @Test
+    @DisplayName("R12 Cross-drilled brake disc (Delta 2 of the thickness x holes scenario)")
+    public void reportScenario12DrilledBrakeDisc() {
+        answerRemainingDialogsWithDefaults();
+        double massBefore = number(simParameter("FrontBrakeDiscModel", "mass"));
+        double heatCapacityBefore = number(simParameter("FrontBrakeDiscModel", "heatCapacity"));
+
+        // Design Engineer: 48 holes of 8 mm diameter (hole fraction 48 * 0.004^2 / 0.11^2 = 6.3 %)
+        change(List.of(CADDocument.class), view -> {
+            Assembly disc = get(root(view, CADDocument.class, "DES"), "FrontBrakeDisc");
+            Cylinder body = get(disc, "FrontBrakeDiscBody");
+            BooleanOperation cut = CadFactory.eINSTANCE.createBooleanOperation();
+            cut.setName("FrontBrakeDiscDrilled");
+            cut.setOperation(BooleanType.CUT);
+            cut.setBase(body);
+            for (int i = 1; i <= 48; i++) {
+                Cylinder hole = CadFactory.eINSTANCE.createCylinder();
+                hole.setName("FrontBrakeDiscDrillHole" + i);
+                hole.setRadius(0.004);
+                hole.setHeight(0.004);
+                hole.setVisible(false);
+                disc.getChildren().add(hole);
+                cut.getTools().add(hole);
+            }
+            disc.getChildren().add(cut);
+        });
+
+        // mass and heat capacity drop by the hole fraction (K1, K4)
+        double factor = 1 - 48 * 0.004 * 0.004 / (0.11 * 0.11);
+        assertEquals(massBefore * factor, number(simParameter("FrontBrakeDiscModel", "mass")), 1e-3, "mass of the drilled disc");
+        assertEquals(heatCapacityBefore * factor, number(simParameter("FrontBrakeDiscModel", "heatCapacity")), 1e-1,
+            "heat capacity of the drilled disc");
+        assertScenario12Postconditions();
+    }
+
+    /**
+     * What holds after R12, independent of the state before the scenario: the simulation and the BOM follow the drilled CAD
+     * disc, which counts as vented, and the stakeholders were notified. Can be called on any VSUM on which R12 was replayed.
+     */
+    public void assertScenario12Postconditions() {
+        assertScenario12StatePostconditions();
+        assertScenario12ReactionPostconditions();
+    }
+
+    /** The part of {@link #assertScenario12Postconditions} about the state of the models (values, elements). */
+    public void assertScenario12StatePostconditions() {
+        assertEquals("true", simParameter("FrontBrakeDiscModel", "ventilated"), "the drilled disc counts as vented in the simulation");
+        assertEquals(number(simParameter("FrontBrakeDiscModel", "mass")), number(bomValue("DES-FrontBrakeDisc", "mass")), 1e-3,
+            "BOM mass follows the CAD disc");
+    }
+
+    /** The part of {@link #assertScenario12Postconditions} about what only the reactions produce: the notifications. */
+    public void assertScenario12ReactionPostconditions() {
+        assertNotified("Simulation Engineer", "FrontBrakeDiscModel", "mass", "inertia", "heatCapacity", "ventilated false -> true");
+        assertNotified("Thermodynamics Engineer", "FrontBrakeDiscHeatSource");
+        assertNotified("Validation Engineer", "BrakeDiscSimulationCorrelation");
     }
 
     // ------------------------------------------------------------------ R10

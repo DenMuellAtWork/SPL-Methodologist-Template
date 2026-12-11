@@ -56,6 +56,16 @@ public class RunParallelWithC2PL {
     }
 
     /**
+     * R11 (thinner brake disc) and R12 (cross-drilled brake disc): both change the geometry of the front disc, so both rewrite the
+     * mass, inertia and heat capacity of the simulation and the mass of the BOM item of the disc. Repeated, because the parallel
+     * application is not deterministic (see {@link RunParallel#r11AndR12}).
+     */
+    @RepeatedTest(30)
+    void r11AndR12(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
+        run(vsumFolder, "R11", "R12", false, repetition.getCurrentRepetition());
+    }
+
+    /**
      * Records both scenarios, prints their conflicts, applies the transactions with the transaction manager once one after the
      * other (in both orders) and once in parallel, and reports and asserts the result like
      * {@link RunParallel#evaluate}. Example: {@code run(vsumFolder, "R1", "R7", false)} prints the reports of R1 and R7, their
@@ -86,6 +96,9 @@ public class RunParallelWithC2PL {
         ResultCsv.writePostconditionFailures(name + "-sequential-" + nameA + "-" + nameB, run, sequential);
         ResultCsv.writePostconditionFailures(name + "-sequential-" + nameB + "-" + nameA, run, reversed);
         ResultCsv.writePostconditionFailures(name + "-parallel", run, parallel);
+        ResultCsv.writeLocks(name + "-sequential-" + nameA + "-" + nameB, run, sequential);
+        ResultCsv.writeLocks(name + "-sequential-" + nameB + "-" + nameA, run, reversed);
+        ResultCsv.writeLocks(name + "-parallel", run, parallel);
         evaluate(nameA + " || " + nameB + " with transaction manager", nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
     }
 }

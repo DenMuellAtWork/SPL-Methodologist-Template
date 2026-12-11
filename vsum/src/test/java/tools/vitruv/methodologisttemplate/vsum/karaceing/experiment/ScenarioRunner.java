@@ -24,17 +24,19 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RecordingSce
  */
 public final class ScenarioRunner {
 
-    /** The scenarios of {@link ReportScenarioTest} by their name in the report (R10 is disabled there). */
-    public static final Map<String, Consumer<ReportScenarioTest>> SCENARIOS = Map.of(
-            "R1", ReportScenarioTest::reportScenario1VentedBrakeDisc,
-            "R2", ReportScenarioTest::reportScenario2TwoPieceCaliper,
-            "R3", ReportScenarioTest::reportScenario3PistonSupplierChange,
-            "R4", ReportScenarioTest::reportScenario4BrakePedalMaterial,
-            "R5", ReportScenarioTest::reportScenario5ScatterShieldRemoval,
-            "R6", ReportScenarioTest::reportScenario6IntegratedAbsBots,
-            "R7", ReportScenarioTest::reportScenario7WearTracking,
-            "R8", ReportScenarioTest::reportScenario8IntermediateTyre,
-            "R9", ReportScenarioTest::reportScenario9BotsSensor);
+    /** The scenarios of {@link ReportScenarioTest} by their name in the report (R10 is disabled there; R11 and R12 are not part of the report). */
+    public static final Map<String, Consumer<ReportScenarioTest>> SCENARIOS = Map.ofEntries(
+            Map.entry("R1", ReportScenarioTest::reportScenario1VentedBrakeDisc),
+            Map.entry("R2", ReportScenarioTest::reportScenario2TwoPieceCaliper),
+            Map.entry("R3", ReportScenarioTest::reportScenario3PistonSupplierChange),
+            Map.entry("R4", ReportScenarioTest::reportScenario4BrakePedalMaterial),
+            Map.entry("R5", ReportScenarioTest::reportScenario5ScatterShieldRemoval),
+            Map.entry("R6", ReportScenarioTest::reportScenario6IntegratedAbsBots),
+            Map.entry("R7", ReportScenarioTest::reportScenario7WearTracking),
+            Map.entry("R8", ReportScenarioTest::reportScenario8IntermediateTyre),
+            Map.entry("R9", ReportScenarioTest::reportScenario9BotsSensor),
+            Map.entry("R11", ReportScenarioTest::reportScenario11ThinnerBrakeDisc),
+            Map.entry("R12", ReportScenarioTest::reportScenario12DrilledBrakeDisc));
 
     /** Only static methods. */
     private ScenarioRunner() {
@@ -85,10 +87,18 @@ public final class ScenarioRunner {
      * The outcome of a replay: the time in ms, the changes that failed (e.g. R9 change 2/3 with a ConcurrentModificationException;
      * empty if every change could be applied) and the postconditions of the replayed scenarios that do not hold on the result
      * (empty if they all hold: one entry for every violated check, not only the first), and the state of the VSUM
-     * ({@link VsumState#of}), e.g. to compare it with the state after another order of the changes.
+     * ({@link VsumState#of}), e.g. to compare it with the state after another order of the changes. With a lock scheduler (S2PL, C2PL),
+     * {@code blocks} counts how often a transaction was blocked by the locks of another one and {@code deadlockVictims} how often one was
+     * chosen as deadlock victim and restarted (both 0 for the other replays).
      */
     public record ReplayResult(long millis, List<RecordedChangeReplayResult> failures, List<PostconditionFailure> postconditionFailures,
-            List<String> state, List<ChangeTime> changeTimes) {
+            List<String> state, List<ChangeTime> changeTimes, int blocks, int deadlockVictims) {
+
+        /** A replay without lock scheduler (no blocks, no deadlock victims). */
+        public ReplayResult(long millis, List<RecordedChangeReplayResult> failures, List<PostconditionFailure> postconditionFailures,
+                List<String> state, List<ChangeTime> changeTimes) {
+            this(millis, failures, postconditionFailures, state, changeTimes, 0, 0);
+        }
     }
 
     /**
