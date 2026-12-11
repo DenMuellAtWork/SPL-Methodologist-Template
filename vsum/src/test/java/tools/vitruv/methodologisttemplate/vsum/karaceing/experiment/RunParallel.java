@@ -29,7 +29,7 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.ScenarioRunn
 public class RunParallel {
 
     /** R1 (vented brake disc) and R7 (wear tracking): both change FrontBrakeDisk of the brake specification. */
-    @Test
+    @RepeatedTest(30)
     void r1AndR7(@TempDir Path vsumFolder) throws Exception {
         run(vsumFolder, "R1", "R7", false);
     }
@@ -52,7 +52,7 @@ public class RunParallel {
      * not fail but change the wrong element.
      * (Checked on the initial BOM, vsum/target/test-classes/initialstate/karaceing.bom; not checked in the replayed VSUM.)
      */
-    @Test
+    @RepeatedTest(30)
     void r2AndR3(@TempDir Path vsumFolder) throws Exception {
         run(vsumFolder, "R2", "R3", true);
     }
@@ -65,7 +65,7 @@ public class RunParallel {
      * of R6 missing in the simulation model). The failures of the parallel replay and the postconditions it violates are printed
      * for every repetition. The R6/R9 pair has conflicts, so nothing is asserted.
      */
-    @RepeatedTest(10)
+    @RepeatedTest(30)
     void r6AndR9(@TempDir Path vsumFolder) throws Exception {
         run(vsumFolder, "R6", "R9", false);
     }

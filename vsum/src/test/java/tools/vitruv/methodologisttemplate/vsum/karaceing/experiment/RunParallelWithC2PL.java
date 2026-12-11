@@ -34,13 +34,13 @@ import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionM
 public class RunParallelWithC2PL {
 
     /** R1 (vented brake disc) and R7 (wear tracking): both change FrontBrakeDisk of the brake specification. */
-    @RepeatedTest(10)
+    @RepeatedTest(30)
     void r1AndR7(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
         run(vsumFolder, "R1", "R7", false, repetition.getCurrentRepetition());
     }
 
     /** R2 (two-piece caliper) and R3 (piston supplier change): both concern the front brake caliper. */
-    @RepeatedTest(10)
+    @RepeatedTest(30)
     void r2AndR3(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
         run(vsumFolder, "R2", "R3", false, repetition.getCurrentRepetition());
     }
@@ -50,7 +50,7 @@ public class RunParallelWithC2PL {
      * because the parallel application is not deterministic (see {@link RunParallel#r6AndR9}). The R6/R9 pair has
      * conflicts, so nothing is asserted.
      */
-    @RepeatedTest(10)
+    @RepeatedTest(30)
     void r6AndR9(@TempDir Path vsumFolder, RepetitionInfo repetition) throws Exception {
         run(vsumFolder, "R6", "R9", false, repetition.getCurrentRepetition());
     }
