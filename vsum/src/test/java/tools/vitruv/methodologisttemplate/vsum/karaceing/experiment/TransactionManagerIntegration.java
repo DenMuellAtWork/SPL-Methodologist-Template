@@ -301,17 +301,11 @@ public final class TransactionManagerIntegration {
 
         logState(mode, target);
         // what holds after each scenario: checked before the VSUM is disposed (they read the models through views)
-        List<PostconditionFailure> postconditionFailures = new ArrayList<>();
-        for (TransactionRecording recording : List.of(a, b)) {
-            try {
-                (s2pl ? POSTCONDITIONS : STATE_POSTCONDITIONS).get(recording.name()).accept(target);
-            } catch (AssertionError | RuntimeException e) {
-                log(mode + " " + recording.name(), "postconditions FAILED: " + e);
-                postconditionFailures.add(new PostconditionFailure(recording.name(), e));
-            }
-        }
+        List<PostconditionFailure> postconditionFailures = ScenarioRunner.checkPostconditions(mode, target,
+                List.of(a.name(), b.name()), s2pl ? POSTCONDITIONS : STATE_POSTCONDITIONS);
+        List<String> state = VsumState.of(target);
         target.vsum.dispose();
-        return new ReplayResult(millis, failures, postconditionFailures);
+        return new ReplayResult(millis, failures, postconditionFailures, state);
     }
 
     /** A scheduler that can admit transactions from its observers (see {@link ChainedS2PLScheduler}). */
@@ -502,6 +496,13 @@ public final class TransactionManagerIntegration {
     private static void runChains(String mode, RecordingScenarioTest target, boolean s2pl, TransactionRecording a, TransactionRecording b,
             Map<TransactionRecording, Map<Uuid, EObject>> createdElements, Map<TransactionState<EObject>, List<Uuid>> targetUuids,
             ThreadLocal<TransactionState<EObject>> running, List<RecordedChangeReplayResult> failures) {
+        // The virtual model does not save after every propagation of the S2PL chains: saving also removes the correspondences of elements
+        // that another running propagation has detached but not yet propagated, so the reactions of that propagation would not find them.
+        // The models are saved once, when all chains are done.
+        boolean manualSave = s2pl;
+        if (manualSave) {
+            target.vsum.setAutoSaveModels(false);
+        }
         // TEMPORARY diagnostic, with the environment variable EXPERIMENT_LOCK_LOG: which locks the transactions request (see LockLogging)
         LockComputer stepLocks = new ReactionFootprintLockComputer(target.vsum);
         // TEMPORARY experiment, with the environment variable EXPERIMENT_CORR_LOCKS: a lock for the correspondences (see CorrespondenceLocks)
@@ -599,6 +600,10 @@ public final class TransactionManagerIntegration {
         scheduler.waitForApplicationOfRunningTransactions();
         if (resolverThread != null) {
             resolverThread.shutdown();
+        }
+        if (manualSave) {
+            target.vsum.save();
+            target.vsum.setAutoSaveModels(true);
         }
     }
 

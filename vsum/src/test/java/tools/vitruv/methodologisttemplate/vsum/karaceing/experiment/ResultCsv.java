@@ -108,9 +108,9 @@ final class ResultCsv {
     }
 
     /**
-     * Adds a row for every violated postcondition of the result to {@code DIRECTORY/name-postconditions.csv}: the number of the run,
-     * the scenario whose postconditions do not hold and the first failed check (there is no number of a change, the postconditions
-     * are checked on the result of the whole application). The first run (1) starts the file with the header, the later runs append.
+     * Adds a row for every violated check of the postconditions of the result to {@code DIRECTORY/name-postconditions.csv}: the number
+     * of the run, the scenario whose postconditions do not hold and the failed check (all failed checks of a scenario, not only the
+     * first; there is no number of a change, the postconditions are checked on the result of the whole application). The first run (1) starts the file with the header, the later runs append.
      *
      * @param name   the name of the file without "-postconditions.csv", the same as for {@link #write}, e.g. "s2pl-R6-R9-parallel"
      * @param run    the repetition of the test, starting with 1
@@ -124,6 +124,47 @@ final class ResultCsv {
                 StandardOpenOption.WRITE, mode); CSVPrinter printer = new CSVPrinter(writer, format)) {
             for (var failure : result.postconditionFailures()) {
                 printer.printRecord(run, failure.scenario(), describe(failure.error()));
+            }
+        }
+    }
+
+    /**
+     * Writes the states of the V-SUMs of the results to {@code DIRECTORY/states/name-mode-runN.txt} (one line per element, correspondence
+     * and notification, see {@link VsumState}) and adds the differences between every two of them to {@code DIRECTORY/name-state-diff.csv}
+     * with the columns {@code run,comparison,only_in,line}: the line is only in the state of the named mode. No row means the two
+     * states are equal. The first run (1) starts the file with the header, the later runs append.
+     *
+     * @param name    the name of the files, e.g. "s2pl-R6-R9"
+     * @param run     the repetition of the test, starting with 1
+     * @param results the results by the name of their mode, e.g. "R6->R9", "R9->R6", "R6||R9" (in this order)
+     */
+    static void writeStates(String name, int run, java.util.Map<String, ReplayResult> results) throws IOException {
+        Path states = Files.createDirectories(DIRECTORY.resolve("states"));
+        for (var entry : results.entrySet()) {
+            Files.write(states.resolve(name + "-" + entry.getKey().replace("->", "-then-").replace("||", "-par-") + "-run" + run + ".txt"),
+                    entry.getValue().state());
+        }
+        CSVFormat format = CSVFormat.DEFAULT.builder().setHeader("run", "comparison", "only_in", "line").setSkipHeaderRecord(run != 1).get();
+        StandardOpenOption mode = run == 1 ? StandardOpenOption.TRUNCATE_EXISTING : StandardOpenOption.APPEND;
+        try (Writer writer = Files.newBufferedWriter(DIRECTORY.resolve(name + "-state-diff.csv"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, mode); CSVPrinter printer = new CSVPrinter(writer, format)) {
+            List<String> modes = List.copyOf(results.keySet());
+            for (int i = 0; i < modes.size(); i++) {
+                for (int j = i + 1; j < modes.size(); j++) {
+                    List<String> a = results.get(modes.get(i)).state();
+                    List<String> b = results.get(modes.get(j)).state();
+                    String comparison = modes.get(i) + " vs " + modes.get(j);
+                    for (String line : a) {
+                        if (!b.contains(line)) {
+                            printer.printRecord(run, comparison, modes.get(i), line);
+                        }
+                    }
+                    for (String line : b) {
+                        if (!a.contains(line)) {
+                            printer.printRecord(run, comparison, modes.get(j), line);
+                        }
+                    }
+                }
             }
         }
     }

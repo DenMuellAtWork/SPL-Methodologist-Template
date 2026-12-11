@@ -1,10 +1,10 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions.assertEquals;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions.assertFalse;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions.assertNotNull;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions.assertNull;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;

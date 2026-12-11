@@ -6,6 +6,8 @@ import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.Trans
 import static tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.TransactionManagerIntegration.record;
 
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.RepetitionInfo;
@@ -89,6 +91,11 @@ public class RunParallelWithS2PL {
         ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameA + "-" + nameB, run, sequential);
         ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-sequential-" + nameB + "-" + nameA, run, reversed);
         ResultCsv.writePostconditionFailures("s2pl-" + nameA + "-" + nameB + "-parallel", run, parallel);
+        Map<String, ReplayResult> states = new LinkedHashMap<>();
+        states.put(nameA + "->" + nameB, sequential);
+        states.put(nameB + "->" + nameA, reversed);
+        states.put(nameA + "||" + nameB, parallel);
+        ResultCsv.writeStates("s2pl-" + nameA + "-" + nameB, run, states);
         evaluate(nameA + " || " + nameB + " with S2PL", nameA, nameB, conflicts, mayFail, sequential, reversed, parallel);
     }
 }

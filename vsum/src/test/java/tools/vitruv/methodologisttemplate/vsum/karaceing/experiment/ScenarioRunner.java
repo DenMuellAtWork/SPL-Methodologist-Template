@@ -14,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 import tools.vitruv.methodologisttemplate.vsum.karaceing.ReportScenarioTest;
+import tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions;
 import tools.vitruv.methodologisttemplate.vsum.karaceing.experiment.RecordingScenarioTest.RecordedChange;
 
 /**
@@ -83,13 +84,16 @@ public final class ScenarioRunner {
     /**
      * The outcome of a replay: the time in ms, the changes that failed (e.g. R9 change 2/3 with a ConcurrentModificationException;
      * empty if every change could be applied) and the postconditions of the replayed scenarios that do not hold on the result
-     * (empty if they all hold).
+     * (empty if they all hold: one entry for every violated check, not only the first), and the state of the VSUM
+     * ({@link VsumState#of}), e.g. to compare it with the state after another order of the changes.
      */
-    public record ReplayResult(long millis, List<RecordedChangeReplayResult> failures, List<PostconditionFailure> postconditionFailures) {
+    public record ReplayResult(long millis, List<RecordedChangeReplayResult> failures, List<PostconditionFailure> postconditionFailures,
+            List<String> state) {
     }
 
     /**
-     * A postcondition of a replayed scenario that does not hold on the VSUM after the replay. Example:
+     * A violated check of the postconditions of a replayed scenario. A scenario has one entry for every check that does not hold on
+     * the VSUM after the replay. Example:
      * {@code new PostconditionFailure("R3", e)} where e is the AssertionError of {@code assertScenario3Postconditions}.
      *
      * @param scenario the name of the scenario, e.g. "R3"
@@ -139,17 +143,31 @@ public final class ScenarioRunner {
 
         logState(mode, target);
         // what holds after each scenario: checked on the VSUM before it is disposed (they read the models through views)
-        List<PostconditionFailure> postconditionFailures = new ArrayList<>();
-        for (RecordingScenarioTest recording : List.of(a, b)) {
-            try {
-                POSTCONDITIONS.get(recording.name()).accept(target);
-            } catch (AssertionError | RuntimeException e) {
-                log(mode + " " + recording.name(), "postconditions FAILED: " + e);
-                postconditionFailures.add(new PostconditionFailure(recording.name(), e));
+        List<PostconditionFailure> postconditionFailures = checkPostconditions(mode, target, List.of(a.name(), b.name()), POSTCONDITIONS);
+        List<String> state = VsumState.of(target);
+        target.vsum.dispose();
+        return new ReplayResult(millis, failures, postconditionFailures, state);
+    }
+
+    /**
+     * Checks the postconditions of the scenarios on the VSUM of the target and returns every violated check (see
+     * {@link SoftTestAssertions#collect}), logging each. Example: {@code checkPostconditions("parallel", target, List.of("R1", "R7"), POSTCONDITIONS)}.
+     *
+     * @param mode           the label of the log lines, e.g. "s2pl-parallel"
+     * @param target         the test with the VSUM to check
+     * @param scenarios      the names of the scenarios whose postconditions are checked, e.g. "R1"
+     * @param postconditions the postconditions by the name of the scenario, e.g. {@link ReportScenarioTest#POSTCONDITIONS}
+     */
+    public static List<PostconditionFailure> checkPostconditions(String mode, ReportScenarioTest target, List<String> scenarios,
+            Map<String, Consumer<ReportScenarioTest>> postconditions) {
+        List<PostconditionFailure> violated = new ArrayList<>();
+        for (String scenario : scenarios) {
+            for (Throwable error : SoftTestAssertions.collect(() -> postconditions.get(scenario).accept(target))) {
+                log(mode + " " + scenario, "postconditions FAILED: " + error);
+                violated.add(new PostconditionFailure(scenario, error));
             }
         }
-        target.vsum.dispose();
-        return new ReplayResult(millis, failures, postconditionFailures);
+        return violated;
     }
 
     /**

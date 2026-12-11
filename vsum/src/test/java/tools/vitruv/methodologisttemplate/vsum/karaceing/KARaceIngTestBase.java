@@ -1,7 +1,8 @@
 package tools.vitruv.methodologisttemplate.vsum.karaceing;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions.assertNotNull;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions.assertTrue;
+import static tools.vitruv.methodologisttemplate.vsum.karaceing.SoftTestAssertions.assertFalse;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -363,8 +364,8 @@ public abstract class KARaceIngTestBase {
      */
     protected void assertAddedUnselected(String car, String feature) {
         configurationPackage.Feature configFeature = configFeature(readConfiguration(car), feature);
-        org.junit.jupiter.api.Assertions.assertNotNull(configFeature, feature + " added to the configuration of " + car);
-        org.junit.jupiter.api.Assertions.assertFalse(configFeature.isIsSelected(), feature + " not selected in " + car);
+        assertNotNull(configFeature, feature + " added to the configuration of " + car);
+        assertFalse(configFeature.isIsSelected(), feature + " not selected in " + car);
     }
 
     /** Selects or deselects features in the configuration of the car (one change; the configurations have no reactions). */
@@ -388,6 +389,16 @@ public abstract class KARaceIngTestBase {
     protected EditableCorrespondenceModelView<ReactionsCorrespondence> correspondences() {
         return vsum.getCorrespondenceModel()
                 .getEditableView(ReactionsCorrespondence.class, CorrespondenceFactory.eINSTANCE::createReactionsCorrespondence);
+    }
+
+    /** The elements that correspond to the element (any tag), for the comparison of V-SUM states. */
+    public List<EObject> correspondencesOf(EObject element) {
+        return new ArrayList<>(correspondences().getCorrespondingEObjects(element, null));
+    }
+
+    /** The notifications shown so far, e.g. "[Notify \u2192 Design Engineer] New requirement ANF-R01 ...". */
+    public List<String> notificationLines() {
+        return new ArrayList<>(notifications);
     }
 
     /** The element in the VSUM (not a view copy) with the given name in the given model file. */
@@ -476,15 +487,16 @@ public abstract class KARaceIngTestBase {
 
     /** Asserts that the role got a notification containing all fragments; returns it. */
     protected String assertNotified(String role, String... fragments) {
-        return notificationsTo(role).stream().filter(n -> containsAll(n, fragments)).findFirst()
-                .orElseThrow(() -> new AssertionError("no notification to " + role + " containing " + List.of(fragments) + "; got " + notificationsTo(role)));
+        return notificationsTo(role).stream().filter(n -> containsAll(n, fragments)).findFirst().orElseGet(() -> {
+            SoftTestAssertions.fail("no notification to " + role + " containing " + List.of(fragments) + "; got " + notificationsTo(role));
+            return "";
+        });
     }
 
     /** Asserts that the role got no notification containing all fragments. */
     protected void assertNotNotified(String role, String... fragments) {
-        notificationsTo(role).stream().filter(n -> containsAll(n, fragments)).findFirst().ifPresent(n -> {
-            throw new AssertionError("unexpected notification to " + role + ": " + n);
-        });
+        notificationsTo(role).stream().filter(n -> containsAll(n, fragments)).findFirst()
+                .ifPresent(n -> SoftTestAssertions.fail("unexpected notification to " + role + ": " + n));
     }
 
     private static boolean containsAll(String message, String... fragments) {
